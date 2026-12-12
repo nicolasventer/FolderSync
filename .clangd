@@ -1,0 +1,36 @@
+CompileFlags:
+  Add: [
+      -Wall
+      -Wextra
+      -Wpedantic
+      -Wconversion
+      -Wshadow
+      -Wsign-conversion
+      -Wswitch-enum
+      -Wnull-dereference
+      -Wno-gnu-zero-variadic-macro-arguments
+      -Wno-c2y-extensions
+    ]
+  CompilationDatabase: build/
+Diagnostics:
+  UnusedIncludes: Strict
+  MissingIncludes: Strict
+  Includes:
+    IgnoreHeader: ["bits/.*"]
+InlayHints:
+  Enabled: Yes
+  ParameterNames: Yes
+  DeducedTypes: Yes
+Hover:
+  ShowAKA: Yes
+---
+If:
+  PathMatch: .*\.(c|h)$
+CompileFlags:
+  Add: [-std=c11]
+---
+If:
+  PathMatch: .*
+  PathExclude: .*\.(c|h)$
+CompileFlags:
+  Add: [-std=c++20]
