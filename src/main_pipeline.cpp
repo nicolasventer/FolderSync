@@ -36,15 +36,32 @@ std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode)
 		| lyra::opt(config.config.pathToIgnoreList, "path-to-ignore")["-i"]["--ignore"]("ignore a path from the config")
 		| lyra::opt(config.config.pathToTrackList, "path-to-track")["-t"]["--track"]("track a path in the config");
 
+	lyra::group syncSubcommands;
+	syncSubcommands.required();
+	syncSubcommands.require(1, 1);
+
+	auto syncRunCommand
+		= lyra::command("run", [&](const lyra::group&) { config.sync.command = ESyncCommand::Run; })("run the sync")
+		| lyra::help(config.sync.run.bShowHelp)
+		| lyra::opt(config.sync.run.bNonInteractive)["-n"]["--non-interactive"]("non-interactive mode");
+
+	auto syncStatusCommand = lyra::command("status", [&](const lyra::group&) { config.sync.command = ESyncCommand::Status; })(
+								 "show the status of the sync")
+						   | lyra::help(config.sync.status.bShowHelp);
+
+	auto syncConfirmCommand
+		= lyra::command("confirm", [&](const lyra::group&) { config.sync.command = ESyncCommand::Confirm; })("confirm the sync")
+		| lyra::help(config.sync.confirm.bShowHelp);
+
+	syncSubcommands |= syncRunCommand;
+	syncSubcommands |= syncStatusCommand;
+	syncSubcommands |= syncConfirmCommand;
+
+	auto syncCommand = lyra::command("sync", [&](const lyra::group&) { config.command = ECommandType::Sync; })("sync the folders")
+					 | lyra::help(config.sync.bShowHelp) | syncSubcommands;
+
+	subcommands |= editCommand;
 	subcommands |= configCommand;
-
-	auto syncCommand
-		= lyra::command("sync", [&](const lyra::group&) { config.command = ECommandType::Sync; })("sync the folders")
-		| lyra::help(config.sync.bShowHelp)
-		| lyra::opt(config.sync.bStatus, "status")["-s"]["--status"]("show the status of the sync")
-		| lyra::opt(config.sync.bConfirm, "confirm")["-c"]["--confirm"]("confirm the sync")
-		| lyra::opt(config.sync.bNonInteractive, "non-interactive")["-n"]["--non-interactive"]("non-interactive mode");
-
 	subcommands |= syncCommand;
 
 	auto cli = lyra::cli() | lyra::help(config.bShowHelp)
@@ -61,6 +78,24 @@ std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode)
 	if (config.config.bShowHelp)
 	{
 		std::cout << configCommand;
+		outExitCode = EXIT_SUCCESS;
+		return std::nullopt;
+	}
+	if (config.sync.run.bShowHelp)
+	{
+		std::cout << syncRunCommand;
+		outExitCode = EXIT_SUCCESS;
+		return std::nullopt;
+	}
+	if (config.sync.status.bShowHelp)
+	{
+		std::cout << syncStatusCommand;
+		outExitCode = EXIT_SUCCESS;
+		return std::nullopt;
+	}
+	if (config.sync.confirm.bShowHelp)
+	{
+		std::cout << syncConfirmCommand;
 		outExitCode = EXIT_SUCCESS;
 		return std::nullopt;
 	}

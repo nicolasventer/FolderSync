@@ -28,8 +28,8 @@ Paths listed in `.gitignore` are skipped, along with paths added with `--ignore`
 ```bash
 folder_sync --local config --add my_folder
 folder_sync --local config --edit
-folder_sync --local sync --status
-folder_sync --global sync
+folder_sync --local sync status
+folder_sync --global sync run
 ```
 
 ### `config`
@@ -47,9 +47,10 @@ folder_sync --global sync
 ### `sync`
 
 ```text
---status                list files not yet synced, or not yet confirmed
---confirm               mark auto, partial, and manual files as synced
---non-interactive       print every diff command, without prompts
+run                     sync the folders
+    --non-interactive   print every diff command, without prompts
+status                  list files not yet synced, or not yet confirmed
+confirm                 mark auto, partial, and manual files as synced
 ```
 
 Interactive sync waits for a key:

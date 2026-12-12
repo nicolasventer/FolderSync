@@ -34,9 +34,10 @@ Config is stored as JSON.
 
 ## `sync`
 
-- [ ] `--status`: list every file not yet synced, or not yet confirmed synced
-- [ ] `--confirm`: confirm that all files are now synced (update status of `auto`, `partial`, and `manual`)
-- [ ] `--non-interactive`: display all diff commands, with no need to press `c` (continue), `q` (quit), or `p` (postpone)
+- [ ] `run`: sync the folders
+- [ ] `status`: list every file not yet synced, or not yet confirmed synced
+- [ ] `confirm`: confirm that all files are now synced (update status of `auto`, `partial`, and `manual`)
+- [ ] `run --non-interactive`: display all diff commands, with no need to press `c` (continue), `q` (quit), or `p` (postpone)
 - [ ] Interactive keys: `c` continue, `q` quit, `p` postpone
 - [ ] Save the last sync time at the moment `c` is pressed
 

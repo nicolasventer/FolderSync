@@ -32,12 +32,36 @@ struct ConfigConfig
 	std::vector<std::string> pathToTrackList;
 };
 
+enum class ESyncCommand : uint8_t
+{
+	Run,
+	Status,
+	Confirm,
+};
+
+struct SyncRunConfig
+{
+	bool bShowHelp = false;
+	bool bNonInteractive = false;
+};
+
+struct SyncStatusConfig
+{
+	bool bShowHelp = false;
+};
+
+struct SyncConfirmConfig
+{
+	bool bShowHelp = false;
+};
+
 struct SyncConfig
 {
 	bool bShowHelp = false;
-	bool bStatus = false;
-	bool bConfirm = false;
-	bool bNonInteractive = false;
+	ESyncCommand command = ESyncCommand::Run;
+	SyncRunConfig run;
+	SyncStatusConfig status;
+	SyncConfirmConfig confirm;
 };
 
 struct Config
