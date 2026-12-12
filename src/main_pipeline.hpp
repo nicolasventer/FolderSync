@@ -11,7 +11,7 @@ std::filesystem::path getConfigPath(bool bGlobal);
 
 void editConfig(const Config& config);
 
-std::optional<SavedConfig> readConfig(bool& outbGlobal);
+std::optional<SavedConfig> readConfig(bool bLocal, bool& outbGlobal);
 
 void configSavedConfig(const Config& config, SavedConfig& savedConfig);
 

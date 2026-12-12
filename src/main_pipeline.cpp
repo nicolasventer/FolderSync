@@ -10,7 +10,21 @@
 #include <iostream>
 #include <lyra/lyra.hpp>
 #include <optional>
+#include <stdexcept>
 #include <string>
+
+namespace detail
+{
+	static std::filesystem::path getHomePath()
+	{
+		namespace fs = std::filesystem;
+		fs::path homePath;
+		if (const char* home = getenv("HOME")) homePath = fs::path(home);
+		else if (const char* userProfile = getenv("USERPROFILE")) homePath = fs::path(userProfile);
+		else throw std::runtime_error("Failed to get home path. Please set the HOME environment variable.");
+		return homePath;
+	}
+} // namespace detail
 
 std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode)
 {
@@ -65,8 +79,8 @@ std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode)
 	subcommands |= syncCommand;
 
 	auto cli = lyra::cli() | lyra::help(config.bShowHelp)
-			 | lyra::opt(config.bGlobal, "global")["-g"]["--global"]("use and save the config in the home directory")
-			 | subcommands;
+			 | lyra::opt(config.bLocal)["-l"]["--local"]("force the local config file, even when a global file exists")
+			 | lyra::opt(config.bGlobal)["-g"]["--global"]("use and save the config in the home directory") | subcommands;
 
 	auto result = cli.parse({argc, argv});
 	if (config.bShowHelp)
@@ -111,6 +125,12 @@ std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode)
 		outExitCode = EXIT_FAILURE;
 		return std::nullopt;
 	}
+	if (config.bLocal && config.bGlobal)
+	{
+		std::cerr << "Error: cannot use both local and global config files" << std::endl;
+		outExitCode = EXIT_FAILURE;
+		return std::nullopt;
+	}
 
 	return config;
 }
@@ -121,7 +141,9 @@ std::filesystem::path getConfigPath(bool bGlobal)
 
 	namespace fs = std::filesystem;
 
-	const fs::path globalConfigPath = fs::path(getenv("HOME")) / CONFIG_FILE_NAME;
+	static const fs::path HOME_PATH = detail::getHomePath();
+
+	const fs::path globalConfigPath = HOME_PATH / CONFIG_FILE_NAME;
 	const fs::path localConfigPath = fs::current_path() / CONFIG_FILE_NAME;
 	return bGlobal ? globalConfigPath : localConfigPath;
 }
@@ -142,14 +164,14 @@ void editConfig(const Config& config)
 	std::system(command.c_str()); // NOLINT(cert-env33-c)
 }
 
-std::optional<SavedConfig> readConfig(bool& outbGlobal)
+std::optional<SavedConfig> readConfig(bool bLocal, bool& outbGlobal)
 {
 	namespace fs = std::filesystem;
 
 	const fs::path globalConfigPath = getConfigPath(true);
 	const fs::path localConfigPath = getConfigPath(false);
-	fs::path configPath = outbGlobal ? globalConfigPath : localConfigPath;
-	if (!fs::exists(configPath) && fs::exists(globalConfigPath))
+	fs::path configPath = bLocal || !outbGlobal ? localConfigPath : globalConfigPath;
+	if (!fs::exists(configPath) && !bLocal && fs::exists(globalConfigPath))
 	{
 		configPath = globalConfigPath;
 		outbGlobal = true;

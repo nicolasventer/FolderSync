@@ -67,6 +67,7 @@ struct SyncConfig
 struct Config
 {
 	bool bShowHelp = false;
+	bool bLocal = false;
 	bool bGlobal = false;
 	ECommandType command = ECommandType::Edit;
 	EditConfig edit;
