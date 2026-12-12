@@ -30,12 +30,6 @@ target_compile_options(project_warnings INTERFACE
 # -------------------------------
 
 
-# Executable-only sources
-set(APP_SOURCES
-  include/jwrap/yyjson/yyjson.c
-  src/main.cpp
-)
-
 # -------------------------------
 # Executable
 # -------------------------------
@@ -45,7 +39,10 @@ set_target_properties(FolderSync PROPERTIES OUTPUT_NAME folder_sync)
 # Executable sources
 target_sources(FolderSync
   PRIVATE
+  include/jwrap/yyjson/yyjson.c
   src/main.cpp
+  src/main_pipeline.cpp
+  src/utils/file.cpp
 )
 
 # Executable include directories

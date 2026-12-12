@@ -16,6 +16,7 @@
 #include <memory>
 #include <new>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -126,7 +127,7 @@ namespace jw
 
 	template <class T> struct VariantTraits;
 
-	// Encode a C++ value. Built-ins include string, filesystem path, bool, numbers, nullptr, optional, vector, array, C array, map, and vector of pairs.
+	// Encode a C++ value. Built-ins include string, filesystem path, bool, numbers, nullptr, optional, vector, set, array, C array, map, and vector of pairs.
 	// Registered types and Converter<T> work too.
 	template <class T> Value to_value(const T& value);
 
@@ -1077,6 +1078,44 @@ namespace jw
 		static Value schema() { return schema::array(detail::schema_of<T>()); }
 	};
 
+	// Sets. Encoded as a JSON array. A present array replaces the set.
+	template <class T, class Compare, class Alloc> struct Converter<std::set<T, Compare, Alloc>>
+	{
+		static Value encode(const std::set<T, Compare, Alloc>& items)
+		{
+			Value result = Value::array();
+
+			for (const auto& item : items) result.push(item);
+
+			return result;
+		}
+
+		static std::set<T, Compare, Alloc> decode(const Value& value)
+		{
+			if (!value.is_array()) throw type_error("Expected JSON array");
+
+			std::set<T, Compare, Alloc> result;
+
+			for (std::size_t i = 0; i < value.size(); ++i) result.insert(value.at<T>(i));
+
+			return result;
+		}
+
+		static void override_decode(std::set<T, Compare, Alloc>& data, const Value& value)
+		{
+			if (detail::take_array_replace(data, value)) return;
+
+			data = decode(value);
+		}
+
+		static Value schema()
+		{
+			Value result = schema::array(detail::schema_of<T>());
+			result.set("uniqueItems", true);
+			return result;
+		}
+	};
+
 	// Optional values. Empty encodes as JSON null.
 	// Object fields omit an empty optional through Value::set.
 	template <class T> struct Converter<std::optional<T>>
@@ -1285,7 +1324,7 @@ namespace jw
 	// Generic conversion entry points
 	// ============================================================
 
-	// Encode a C++ value. Built-ins include string, filesystem path, bool, numbers, nullptr, optional, vector, array, C array, map, and vector of pairs.
+	// Encode a C++ value. Built-ins include string, filesystem path, bool, numbers, nullptr, optional, vector, set, array, C array, map, and vector of pairs.
 	// Registered types and Converter<T> work too.
 	template <class T> Value to_value(const T& value)
 	{

@@ -1,6 +1,6 @@
 # TODO
 
-Target interface for FolderSync. The binary still prints Hello World; nothing below is implemented yet.
+Checklist for the target interface described in [README.md](README.md).
 
 ## Per-file sync mode
 
@@ -9,16 +9,18 @@ Each file has one mode, stored in the JSON config:
 - [ ] `auto`: full copy
 - [ ] `partial`: partial copy on already synced files; manual if the synced part changed
 - [ ] `manual`: always a manual copy
-- [ ] `ignored`: skip the file
+
+Ignored files are not stored in the JSON config.
 
 ## Config files
 
 Config is stored as JSON.
 
 - [ ] `.folder_sync_config.json` in the current working directory (local)
-- [ ] `.folder_sync_global_config.json` in the home directory (global)
-- [ ] `--local`: use and save the config in the current working directory
-- [ ] `--global`: use and save the config in the home directory
+- [ ] `.folder_sync_config.json` in the home directory (global)
+- [ ] `--local`: force the local file, even when a global file exists
+- [ ] `--global`: force the global file
+- [ ] If neither flag is set: use the local file when it exists, otherwise the global file when it exists, otherwise the local file (create and save local)
 
 ## `config`
 

@@ -9,16 +9,17 @@ Each file has one mode, stored in the JSON config:
 - `auto`: full copy
 - `partial`: partial copy on already synced files; manual if the synced part changed
 - `manual`: always a manual copy
-- `ignored`: skip the file
+
+Ignored files are not stored in the JSON config.
 
 ## Config
 
 Config is JSON.
 
 - `.folder_sync_config.json` in the current working directory (local)
-- `.folder_sync_global_config.json` in the home directory (global)
+- `.folder_sync_config.json` in the home directory (global)
 
-`--local` uses and saves the config in the current working directory. `--global` uses and saves the config in the home directory.
+`--local` forces the local file, even when a global file exists. `--global` forces the global file. If neither flag is set, use the local file when it exists, otherwise the global file when it exists, otherwise create and save the local file.
 
 Paths listed in `.gitignore` are skipped, along with paths added with `--ignore`.
 

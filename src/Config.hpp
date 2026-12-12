@@ -1,14 +1,31 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
+
+static constexpr const char* DEFAULT_EDITOR_COMMAND = "code";
+static constexpr const char* DEFAULT_DIFF_COMMAND = "$editor --diff $1 $2";
+
+enum class ECommandType : uint8_t
+{
+	Edit,
+	Config,
+	Sync,
+};
+
+struct EditConfig
+{
+	bool bShowHelp = false;
+	std::string editorCommand = DEFAULT_EDITOR_COMMAND;
+	std::string diffCommand = DEFAULT_DIFF_COMMAND;
+};
 
 struct ConfigConfig
 {
 	bool bShowHelp = false;
-	bool bEdit = false;
-	std::string editorCommand = "code";
-	std::string diffCommand = "$editor --diff $1 $2";
+	std::string editorCommand;
+	std::string diffCommand;
 	std::vector<std::string> folderToAddList;
 	std::vector<std::string> folderToRemoveList;
 	std::vector<std::string> pathToIgnoreList;
@@ -27,7 +44,8 @@ struct Config
 {
 	bool bShowHelp = false;
 	bool bGlobal = false;
-	std::string command;
+	ECommandType command = ECommandType::Edit;
+	EditConfig edit;
 	ConfigConfig config;
 	SyncConfig sync;
 };
