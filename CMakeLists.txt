@@ -32,6 +32,7 @@ target_compile_options(project_warnings INTERFACE
 
 # Executable-only sources
 set(APP_SOURCES
+  include/jwrap/yyjson/yyjson.c
   src/main.cpp
 )
 
@@ -51,6 +52,7 @@ target_sources(FolderSync
 target_include_directories(FolderSync
   PUBLIC
   src
+  include
 )
 
 # Link executable to warning flags

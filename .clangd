@@ -16,13 +16,13 @@ Diagnostics:
   UnusedIncludes: Strict
   MissingIncludes: Strict
   Includes:
-    IgnoreHeader: ["bits/.*"]
+    IgnoreHeader: ["bits/.*", "lyra/.*"]
 InlayHints:
-  Enabled: Yes
-  ParameterNames: Yes
-  DeducedTypes: Yes
+  Enabled: true
+  ParameterNames: true
+  DeducedTypes: true
 Hover:
-  ShowAKA: Yes
+  ShowAKA: true
 ---
 If:
   PathMatch: .*\.(c|h)$
