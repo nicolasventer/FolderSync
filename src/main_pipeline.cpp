@@ -3,6 +3,7 @@
 #include "SavedConfig.hpp"
 #include "jwrap/jwrap.hpp"
 #include "utils/file.hpp"
+#include "utils/str.hpp"
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -12,6 +13,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace detail
 {
@@ -24,6 +26,18 @@ namespace detail
 		else throw std::runtime_error("Failed to get home path. Please set the HOME environment variable.");
 		return homePath;
 	}
+
+	static auto getParseListFn(std::vector<std::string>& list)
+	{
+		return [&](const std::string& source)
+		{
+			const auto splitSource = utils::str::split(source, ',');
+			for (const auto& item : splitSource)
+				if (!item.empty()) list.emplace_back(item);
+			return lyra::parser_result::ok(lyra::parser_result_type::matched);
+		};
+	}
+
 } // namespace detail
 
 std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode)
@@ -34,21 +48,25 @@ std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode)
 	subcommands.required();
 	subcommands.require(1, 1);
 
-	auto editCommand
-		= lyra::command("edit", [&](const lyra::group&) { config.command = ECommandType::Edit; })("edit the config")
-		| lyra::help(config.edit.bShowHelp)
-		| lyra::opt(config.edit.editorCommand, "editor")["-c"]["--command"]("specify the editor (default: code)")
-		| lyra::opt(config.edit.diffCommand, "diff")["-d"]["--diff"]("specify the diff command (default: $editor --diff $1 $2)");
+	auto editCommand = lyra::command("edit", [&](const lyra::group&) { config.command = ECommandType::Edit; })("edit the config")
+					 | lyra::help(config.edit.bShowHelp)
+					 | lyra::opt(config.edit.editorCommand, "editor")["-c"]["--command"]("specify the editor")
+					 | lyra::opt(config.edit.diffCommand, "diff")["-d"]["--diff"]("specify the diff command");
 
+	// cardinality (min, max); max 0 means unbounded
 	auto configCommand
 		= lyra::command("config", [&](const lyra::group&) { config.command = ECommandType::Config; })("config the sync")
 		| lyra::help(config.config.bShowHelp)
-		| lyra::opt(config.config.editorCommand, "editor")["-c"]["--command"]("specify the editor (default: code)")
-		| lyra::opt(config.config.diffCommand, "diff")["-d"]["--diff"]("specify the diff command (default: $editor --diff $1 $2)")
-		| lyra::opt(config.config.folderToAddList, "folder-to-add")["-a"]["--add"]("add a folder to the config")
-		| lyra::opt(config.config.folderToRemoveList, "folder-to-remove")["-r"]["--remove"]("remove a folder from the config")
-		| lyra::opt(config.config.pathToIgnoreList, "path-to-ignore")["-i"]["--ignore"]("ignore a path from the config")
-		| lyra::opt(config.config.pathToTrackList, "path-to-track")["-t"]["--track"]("track a path in the config");
+		| lyra::opt(config.config.editorCommand, "editor")["-c"]["--command"]("specify the editor")
+		| lyra::opt(config.config.diffCommand, "diff")["-d"]["--diff"]("specify the diff command")
+		| lyra::opt(detail::getParseListFn(config.config.folderToAddList), "folder-to-add")
+			  .cardinality(0, 0)["-a"]["--add"]("add a folder to the config")
+		| lyra::opt(detail::getParseListFn(config.config.folderToRemoveList), "folder-to-remove")
+			  .cardinality(0, 0)["-r"]["--remove"]("remove a folder from the config")
+		| lyra::opt(detail::getParseListFn(config.config.pathToIgnoreList), "path-to-ignore")
+			  .cardinality(0, 0)["-i"]["--ignore"]("ignore a path from the config")
+		| lyra::opt(detail::getParseListFn(config.config.pathToTrackList), "path-to-track")
+			  .cardinality(0, 0)["-t"]["--track"]("track a path in the config");
 
 	lyra::group syncSubcommands;
 	syncSubcommands.required();

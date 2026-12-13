@@ -43,6 +43,7 @@ target_sources(FolderSync
   src/main.cpp
   src/main_pipeline.cpp
   src/utils/file.cpp
+  src/utils/str.cpp
 )
 
 # Executable include directories
