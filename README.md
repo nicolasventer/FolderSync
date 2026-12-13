@@ -21,15 +21,25 @@ Config is JSON.
 
 `--local` forces the local file, even when a global file exists. `--cwd {path}` sets the directory of the local config file. `--global` forces the global file. `--cwd` cannot be combined with `--global`. If neither `--local` nor `--global` is set, use the local file when it exists, otherwise the global file when it exists, otherwise create and save the local file.
 
-`--add`, `--remove`, `--ignore`, and `--track` read a relative path from the directory where you started the command. Started in `repo/app`:
+`--add` and `--remove` read a relative path from the directory where you started the command. Started in `repo/app`:
 
 ```bash
 folder_sync --cwd ../other config --add my_folder
 ```
 
-`my_folder` is `repo/app/my_folder`. The config file is `repo/other/.folder_sync_config.json`, and it stores `../app/my_folder`. The same `--add` with `--global` instead stores the absolute path of `repo/app/my_folder` in the home config.
+`my_folder` is `repo/app/my_folder`. The config file is `repo/other/.folder_sync_config.json`, and it stores `../app/my_folder`. The same `--add` with `--global` stores the absolute path of `repo/app/my_folder` in the home config.
 
-An absolute path is taken as written. A local config stores it relative to the config file's directory. A global config stores the absolute path.
+An absolute `--add` or `--remove` path is taken as written. A local config stores it relative to the config file's directory. A global config stores the absolute path.
+
+`--ignore` and `--track` read a path the same way, then turn it into an absolute path. That absolute path must start with a folder path already stored in the sync list, including a folder added earlier in the same command. The config stores the remainder, relative to that folder. Folders are checked in lexicographic order, so a parent folder is used before a folder inside it. If no stored folder is a prefix, the command fails and the config is not saved.
+
+Started in `repo/app`, with only `my_folder` in a global config:
+
+```bash
+folder_sync --global config --ignore my_folder/skip_me
+```
+
+The home config stores `skip_me`. A local config stores that folder as a relative path, such as `../app/my_folder`. That relative path is not a prefix of the absolute ignore path, so the same `--ignore` fails.
 
 An editor or diff command on the command line replaces the saved command. An empty saved command is set to `code` or `$editor --diff $1 $2`.
 
@@ -52,8 +62,8 @@ folder_sync --global sync run
 --diff-command          diff command (default: $editor --diff $1 $2)
 --add {folder}          add a folder to sync
 --remove {folder}       remove a folder from the sync list
---ignore {path}         ignore a folder or file
---track {path}          stop ignoring a folder or file
+--ignore {path}         ignore a path inside a synced folder; stored relative to that folder
+--track {path}          stop ignoring a path inside a synced folder
 ```
 
 ### `sync`

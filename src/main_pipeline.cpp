@@ -48,42 +48,44 @@ std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode)
 	subcommands.required();
 	subcommands.require(1, 1);
 
-	auto editCommand = lyra::command("edit", [&](const lyra::group&) { config.command = ECommandType::Edit; })("edit the config")
+	auto editCommand = lyra::command("edit", [&](const lyra::group&) { config.command = ECommandType::Edit; })(
+						   "open the config file in the editor")
 					 | lyra::help(config.edit.bShowHelp)
-					 | lyra::opt(config.edit.editorCommand, "editor")["-c"]["--command"]("specify the editor")
-					 | lyra::opt(config.edit.diffCommand, "diff")["-d"]["--diff"]("specify the diff command");
+					 | lyra::opt(config.edit.editorCommand, "editor")["-c"]["--command"]("editor used to open the config file")
+					 | lyra::opt(config.edit.diffCommand, "diff")["-d"]["--diff"]("diff command");
 
 	// cardinality (min, max); max 0 means unbounded
 	auto configCommand
-		= lyra::command("config", [&](const lyra::group&) { config.command = ECommandType::Config; })("config the sync")
+		= lyra::command("config", [&](const lyra::group&) { config.command = ECommandType::Config; })("update the saved config")
 		| lyra::help(config.config.bShowHelp)
-		| lyra::opt(config.config.editorCommand, "editor")["-c"]["--command"]("specify the editor")
-		| lyra::opt(config.config.diffCommand, "diff")["-d"]["--diff"]("specify the diff command")
-		| lyra::opt(detail::getParseListFn(config.config.folderToAddList), "folder-to-add")
-			  .cardinality(0, 0)["-a"]["--add"]("add a folder to the config")
-		| lyra::opt(detail::getParseListFn(config.config.folderToRemoveList), "folder-to-remove")
-			  .cardinality(0, 0)["-r"]["--remove"]("remove a folder from the config")
-		| lyra::opt(detail::getParseListFn(config.config.pathToIgnoreList), "path-to-ignore")
-			  .cardinality(0, 0)["-i"]["--ignore"]("ignore a path from the config")
-		| lyra::opt(detail::getParseListFn(config.config.pathToTrackList), "path-to-track")
-			  .cardinality(0, 0)["-t"]["--track"]("track a path in the config");
+		| lyra::opt(config.config.editorCommand, "editor")["-c"]["--command"]("replace the saved editor command (default: code)")
+		| lyra::opt(config.config.diffCommand, "diff")["-d"]["--diff"](
+			"replace the saved diff command (default: $editor --diff $1 $2)")
+		| lyra::opt(detail::getParseListFn(config.config.folderToAddList), "folder")
+			  .cardinality(0, 0)["-a"]["--add"]("add a folder to the list of synced folders")
+		| lyra::opt(detail::getParseListFn(config.config.folderToRemoveList), "folder")
+			  .cardinality(0, 0)["-r"]["--remove"]("remove a folder from the list of synced folders")
+		| lyra::opt(detail::getParseListFn(config.config.pathToIgnoreList), "path")
+			  .cardinality(0, 0)["-i"]["--ignore"]("ignore a path inside a synced folder, or fail if none contains it")
+		| lyra::opt(detail::getParseListFn(config.config.pathToTrackList), "path")
+			  .cardinality(0, 0)["-t"]["--track"]("stop ignoring a path inside a synced folder, or fail if none contains it");
 
 	lyra::group syncSubcommands;
 	syncSubcommands.required();
 	syncSubcommands.require(1, 1);
 
 	auto syncRunCommand
-		= lyra::command("run", [&](const lyra::group&) { config.sync.command = ESyncCommand::Run; })("run the sync")
+		= lyra::command("run", [&](const lyra::group&) { config.sync.command = ESyncCommand::Run; })("sync the folders")
 		| lyra::help(config.sync.run.bShowHelp)
-		| lyra::opt(config.sync.run.bNonInteractive)["-n"]["--non-interactive"]("non-interactive mode");
+		| lyra::opt(config.sync.run.bNonInteractive)["-n"]["--non-interactive"]("print every diff command, without prompts");
 
 	auto syncStatusCommand = lyra::command("status", [&](const lyra::group&) { config.sync.command = ESyncCommand::Status; })(
-								 "show the status of the sync")
+								 "list files not yet synced, or not yet confirmed")
 						   | lyra::help(config.sync.status.bShowHelp);
 
-	auto syncConfirmCommand
-		= lyra::command("confirm", [&](const lyra::group&) { config.sync.command = ESyncCommand::Confirm; })("confirm the sync")
-		| lyra::help(config.sync.confirm.bShowHelp);
+	auto syncConfirmCommand = lyra::command("confirm", [&](const lyra::group&) { config.sync.command = ESyncCommand::Confirm; })(
+								  "mark auto, partial, and manual files as synced")
+							| lyra::help(config.sync.confirm.bShowHelp);
 
 	syncSubcommands |= syncRunCommand;
 	syncSubcommands |= syncStatusCommand;
@@ -98,13 +100,19 @@ std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode)
 
 	auto cli = lyra::cli() | lyra::help(config.bShowHelp)
 			 | lyra::opt(config.bLocal)["-l"]["--local"]("force the local config file, even when a global file exists")
-			 | lyra::opt(config.cwd, "path")["-C"]["--cwd"]("force the local config file in this directory")
-			 | lyra::opt(config.bGlobal)["-g"]["--global"]("use and save the config in the home directory") | subcommands;
+			 | lyra::opt(config.cwd, "path")["-C"]["--cwd"]("force the local config file to the specified directory")
+			 | lyra::opt(config.bGlobal)["-g"]["--global"]("force the global config file in the home directory") | subcommands;
 
 	auto result = cli.parse({argc, argv});
 	if (config.bShowHelp)
 	{
 		std::cout << cli;
+		outExitCode = EXIT_SUCCESS;
+		return std::nullopt;
+	}
+	if (config.edit.bShowHelp)
+	{
+		std::cout << editCommand;
 		outExitCode = EXIT_SUCCESS;
 		return std::nullopt;
 	}
@@ -220,7 +228,7 @@ std::optional<SavedConfig> readConfig(bool bLocal, bool& outbGlobal)
 	return savedConfig;
 }
 
-void configSavedConfig(const Config& config, SavedConfig& savedConfig, const std::filesystem::path& initialCwd)
+bool configSavedConfig(const Config& config, SavedConfig& savedConfig, const std::filesystem::path& initialCwd)
 {
 	namespace fs = std::filesystem;
 
@@ -229,17 +237,37 @@ void configSavedConfig(const Config& config, SavedConfig& savedConfig, const std
 	if (!config.config.diffCommand.empty()) savedConfig.diffCommand = config.config.diffCommand;
 	if (savedConfig.diffCommand.empty()) savedConfig.diffCommand = DEFAULT_DIFF_COMMAND;
 
-	auto getPath = [&](const std::string& path) -> std::string
+	auto getFolder = [&](const std::string& path) -> std::string
 	{
 		const auto pathFromInitialCwd = fs::path(path).is_absolute() ? path : initialCwd / path;
 		return config.bGlobal ? fs::absolute(pathFromInitialCwd).string()
 							  : fs::relative(pathFromInitialCwd, fs::current_path()).string();
 	};
-	for (const auto& folderToAdd : config.config.folderToAddList) savedConfig.folderToSyncList.insert(getPath(folderToAdd));
+	for (const auto& folderToAdd : config.config.folderToAddList) savedConfig.folderToSyncList.insert(getFolder(folderToAdd));
 	for (const auto& folderToRemove : config.config.folderToRemoveList)
-		savedConfig.folderToSyncList.erase(getPath(folderToRemove));
-	for (const auto& pathToIgnore : config.config.pathToIgnoreList) savedConfig.pathToIgnoreList.insert(getPath(pathToIgnore));
-	for (const auto& pathToTrack : config.config.pathToTrackList) savedConfig.pathToIgnoreList.erase(getPath(pathToTrack));
+		savedConfig.folderToSyncList.erase(getFolder(folderToRemove));
+
+	auto getPath = [&](const std::string& path) -> std::string
+	{
+		const auto absolutePathFromInitialCwd = fs::absolute(fs::path(path).is_absolute() ? path : initialCwd / path);
+		for (const auto& folder : savedConfig.folderToSyncList)
+			if (utils::str::bStartWith(absolutePathFromInitialCwd.string(), folder))
+				return fs::relative(absolutePathFromInitialCwd, fs::path(folder)).string();
+		throw std::runtime_error("Path " + absolutePathFromInitialCwd.string() + " is not a child of any folder in the config");
+	};
+
+	try
+	{
+		for (const auto& pathToIgnore : config.config.pathToIgnoreList)
+			savedConfig.pathToIgnoreList.insert(getPath(pathToIgnore));
+		for (const auto& pathToTrack : config.config.pathToTrackList) savedConfig.pathToIgnoreList.erase(getPath(pathToTrack));
+	}
+	catch (const std::exception& e)
+	{
+		std::cerr << "Failed to add paths to the config: " << e.what() << std::endl;
+		return false;
+	}
+	return true;
 }
 
 void writeSavedConfig(bool bGlobal, const SavedConfig& savedConfig)
@@ -248,11 +276,4 @@ void writeSavedConfig(bool bGlobal, const SavedConfig& savedConfig)
 	std::ofstream ofs(configPath);
 	ofs << jw::stringify(jw::to_value(savedConfig), true);
 	ofs.close();
-}
-
-void sync(const Config& config, SavedConfig& savedConfig)
-{
-	namespace fs = std::filesystem;
-
-	// TODO: implement
 }

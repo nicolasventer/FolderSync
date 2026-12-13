@@ -1,5 +1,6 @@
 #include "Config.hpp"
 #include "main_pipeline.hpp"
+#include "sync/sync_pipeline.hpp"
 #include <cstdlib>
 #include <filesystem>
 #include <lyra/lyra.hpp>
@@ -26,14 +27,16 @@ int main(int argc, char* argv[])
 
 	if (config.command == ECommandType::Config)
 	{
-		configSavedConfig(config, savedConfig, initialCwd);
+		if (!configSavedConfig(config, savedConfig, initialCwd)) return EXIT_FAILURE;
 		writeSavedConfig(config.bGlobal, savedConfig);
 		return EXIT_SUCCESS;
 	}
 
 	if (config.command == ECommandType::Sync)
 	{
-		sync(config, savedConfig);
+		if (config.sync.command == ESyncCommand::Run) sync::run(config, savedConfig);
+		else if (config.sync.command == ESyncCommand::Status) sync::status(config, savedConfig);
+		else if (config.sync.command == ESyncCommand::Confirm) sync::confirm(config, savedConfig);
 		return EXIT_SUCCESS;
 	}
 

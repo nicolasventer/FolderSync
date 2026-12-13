@@ -22,5 +22,4 @@ namespace utils::file
 		file.read(content.data(), static_cast<std::streamsize>(size));
 		return true;
 	}
-
 } // namespace utils::file

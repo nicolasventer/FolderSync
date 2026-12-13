@@ -4,6 +4,21 @@
 
 namespace utils::str
 {
+	bool bStartWith(std::string_view str, std::string_view prefix, std::string_view* strWithoutPrefix)
+	{
+		if (str.size() < prefix.size()) return false;
+		const bool result = str.starts_with(prefix);
+		if (result && (strWithoutPrefix != nullptr)) *strWithoutPrefix = str.substr(prefix.size());
+		return result;
+	}
+
+	bool bEndWith(std::string_view str, std::string_view suffix, std::string_view* strWithoutSuffix)
+	{
+		if (str.size() < suffix.size()) return false;
+		const bool result = str.ends_with(suffix);
+		if (result && (strWithoutSuffix != nullptr)) *strWithoutSuffix = str.substr(0, str.size() - suffix.size());
+		return result;
+	}
 
 	std::vector<std::string_view> split(std::string_view str, char delimiter)
 	{

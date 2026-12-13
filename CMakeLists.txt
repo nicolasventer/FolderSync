@@ -40,8 +40,10 @@ set_target_properties(FolderSync PROPERTIES OUTPUT_NAME folder_sync)
 target_sources(FolderSync
   PRIVATE
   include/jwrap/yyjson/yyjson.c
+  src/GlobMatcher.cpp
   src/main.cpp
   src/main_pipeline.cpp
+  src/sync/sync_pipeline.cpp
   src/utils/file.cpp
   src/utils/str.cpp
 )
