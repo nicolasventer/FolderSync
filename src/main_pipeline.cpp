@@ -2,6 +2,7 @@
 #include "Config.hpp"
 #include "SavedConfig.hpp"
 #include "jwrap/jwrap.hpp"
+#include "utils/container.hpp"
 #include "utils/file.hpp"
 #include "utils/str.hpp"
 #include <cstdlib>
@@ -186,6 +187,7 @@ void editConfig(const Config& config)
 		std::ofstream ofs(configPath);
 		ofs << jw::stringify(jw::to_value(savedConfig), true);
 		ofs.close();
+		std::cout << configPath.filename().string() << " created " << fs::absolute(configPath).string() << std::endl;
 	}
 	const auto command = config.edit.editorCommand + " " + configPath.string();
 	std::system(command.c_str()); // NOLINT(cert-env33-c)
@@ -270,10 +272,20 @@ bool configSavedConfig(const Config& config, SavedConfig& savedConfig, const std
 	return true;
 }
 
-void writeSavedConfig(bool bGlobal, const SavedConfig& savedConfig)
+void writeSavedConfig(const Config& config, const SavedConfig& savedConfig)
 {
-	const auto configPath = getConfigPath(bGlobal);
+	namespace fs = std::filesystem;
+
+	const auto configPath = getConfigPath(config.bGlobal);
+	const bool bCreated = !fs::exists(configPath);
 	std::ofstream ofs(configPath);
 	ofs << jw::stringify(jw::to_value(savedConfig), true);
 	ofs.close();
+	const auto fullPath = fs::absolute(configPath).string();
+	const auto fileName = configPath.filename().string();
+	std::cout << fileName << (bCreated ? " created " : " updated ") << fullPath << std::endl;
+	if (!config.config.folderToAddList.empty() || !config.config.folderToRemoveList.empty())
+		std::cout << "sync folder list: " << utils::container::join(savedConfig.folderToSyncList, ", ") << std::endl;
+	if (!config.config.pathToIgnoreList.empty() || !config.config.pathToTrackList.empty())
+		std::cout << "ignored folder list: " << utils::container::join(savedConfig.pathToIgnoreList, ", ") << std::endl;
 }
