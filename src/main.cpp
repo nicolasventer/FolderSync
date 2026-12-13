@@ -1,6 +1,7 @@
 #include "Config.hpp"
 #include "main_pipeline.hpp"
 #include <cstdlib>
+#include <filesystem>
 #include <lyra/lyra.hpp>
 
 int main(int argc, char* argv[])
@@ -9,6 +10,9 @@ int main(int argc, char* argv[])
 	auto optConfig = parseConfig(argc, argv, exitCode);
 	if (!optConfig) return exitCode;
 	auto& config = *optConfig;
+
+	const auto initialCwd = std::filesystem::current_path();
+	if (!config.cwd.empty()) std::filesystem::current_path(config.cwd);
 
 	if (config.command == ECommandType::Edit)
 	{
@@ -22,7 +26,7 @@ int main(int argc, char* argv[])
 
 	if (config.command == ECommandType::Config)
 	{
-		configSavedConfig(config, savedConfig);
+		configSavedConfig(config, savedConfig, initialCwd);
 		writeSavedConfig(config.bGlobal, savedConfig);
 		return EXIT_SUCCESS;
 	}

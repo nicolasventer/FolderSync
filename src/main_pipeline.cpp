@@ -98,6 +98,7 @@ std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode)
 
 	auto cli = lyra::cli() | lyra::help(config.bShowHelp)
 			 | lyra::opt(config.bLocal)["-l"]["--local"]("force the local config file, even when a global file exists")
+			 | lyra::opt(config.cwd, "path")["-C"]["--cwd"]("force the local config file in this directory")
 			 | lyra::opt(config.bGlobal)["-g"]["--global"]("use and save the config in the home directory") | subcommands;
 
 	auto result = cli.parse({argc, argv});
@@ -143,7 +144,7 @@ std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode)
 		outExitCode = EXIT_FAILURE;
 		return std::nullopt;
 	}
-	if (config.bLocal && config.bGlobal)
+	if ((config.bLocal || !config.cwd.empty()) && config.bGlobal)
 	{
 		std::cerr << "Error: cannot use both local and global config files" << std::endl;
 		outExitCode = EXIT_FAILURE;
@@ -219,7 +220,7 @@ std::optional<SavedConfig> readConfig(bool bLocal, bool& outbGlobal)
 	return savedConfig;
 }
 
-void configSavedConfig(const Config& config, SavedConfig& savedConfig)
+void configSavedConfig(const Config& config, SavedConfig& savedConfig, const std::filesystem::path& initialCwd)
 {
 	namespace fs = std::filesystem;
 
@@ -229,7 +230,11 @@ void configSavedConfig(const Config& config, SavedConfig& savedConfig)
 	if (savedConfig.diffCommand.empty()) savedConfig.diffCommand = DEFAULT_DIFF_COMMAND;
 
 	auto getPath = [&](const std::string& path) -> std::string
-	{ return config.bGlobal ? fs::absolute(path).string() : fs::relative(path, fs::current_path()).string(); };
+	{
+		const auto pathFromInitialCwd = fs::path(path).is_absolute() ? path : initialCwd / path;
+		return config.bGlobal ? fs::absolute(pathFromInitialCwd).string()
+							  : fs::relative(pathFromInitialCwd, fs::current_path()).string();
+	};
 	for (const auto& folderToAdd : config.config.folderToAddList) savedConfig.folderToSyncList.insert(getPath(folderToAdd));
 	for (const auto& folderToRemove : config.config.folderToRemoveList)
 		savedConfig.folderToSyncList.erase(getPath(folderToRemove));

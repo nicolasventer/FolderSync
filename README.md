@@ -19,7 +19,19 @@ Config is JSON.
 - `.folder_sync_config.json` in the current working directory (local)
 - `.folder_sync_config.json` in the home directory (global)
 
-`--local` forces the local file, even when a global file exists. `--global` forces the global file. If neither flag is set, use the local file when it exists, otherwise the global file when it exists, otherwise create and save the local file.
+`--local` forces the local file, even when a global file exists. `--cwd {path}` sets the directory of the local config file. `--global` forces the global file. `--cwd` cannot be combined with `--global`. If neither `--local` nor `--global` is set, use the local file when it exists, otherwise the global file when it exists, otherwise create and save the local file.
+
+`--add`, `--remove`, `--ignore`, and `--track` read a relative path from the directory where you started the command. Started in `repo/app`:
+
+```bash
+folder_sync --cwd ../other config --add my_folder
+```
+
+`my_folder` is `repo/app/my_folder`. The config file is `repo/other/.folder_sync_config.json`, and it stores `../app/my_folder`. The same `--add` with `--global` instead stores the absolute path of `repo/app/my_folder` in the home config.
+
+An absolute path is taken as written. A local config stores it relative to the config file's directory. A global config stores the absolute path.
+
+An editor or diff command on the command line replaces the saved command. An empty saved command is set to `code` or `$editor --diff $1 $2`.
 
 Paths listed in `.gitignore` are skipped, along with paths added with `--ignore`.
 

@@ -69,6 +69,7 @@ struct Config
 	bool bShowHelp = false;
 	bool bLocal = false;
 	bool bGlobal = false;
+	std::string cwd;
 	ECommandType command = ECommandType::Edit;
 	EditConfig edit;
 	ConfigConfig config;

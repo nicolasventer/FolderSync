@@ -19,6 +19,7 @@ Config is stored as JSON.
 - [ ] `.folder_sync_config.json` in the current working directory (local)
 - [ ] `.folder_sync_config.json` in the home directory (global)
 - [ ] `--local`: force the local file, even when a global file exists
+- [ ] `--cwd {path}`: force the local file in this directory (same rules as `--local`)
 - [ ] `--global`: force the global file
 - [ ] If neither flag is set: use the local file when it exists, otherwise the global file when it exists, otherwise the local file (create and save local)
 
