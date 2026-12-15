@@ -44,6 +44,30 @@ namespace sync
 			return fileList;
 		}
 
+		static void updateMatchersFromGitIgnore(const std::filesystem::path& gitIgnoreFile, GlobMatcherList& globMatcherList)
+		{
+			std::string gitIgnoreContent;
+			if (!utils::file::tryReadFile(gitIgnoreFile, gitIgnoreContent)) return;
+			const auto gitIgnoreDir = gitIgnoreFile.parent_path();
+			for (const auto& line : utils::str::split(gitIgnoreContent, '\n'))
+			{
+				if (line.empty()) continue;
+				std::string pattern(line);
+				if (pattern.back() == '\r') pattern.pop_back();
+				if (pattern.empty() || pattern[0] == '#') continue;
+
+				const bool bNegate = pattern[0] == '!';
+				if (bNegate) pattern.erase(0, 1);
+				if (!pattern.empty() && pattern[0] == '/') pattern.erase(0, 1);
+				// a negated folder is neither force-included nor ignored
+				if (bNegate && (pattern.ends_with('/') || std::filesystem::is_directory(gitIgnoreDir / pattern))) continue;
+
+				const GlobMatcher matcher(gitIgnoreDir / "**" / pattern);
+				if (bNegate) globMatcherList.forceIncludeList.push_back(matcher);
+				else globMatcherList.ignoreList.push_back(matcher);
+			}
+		}
+
 		static void runFolder(const std::filesystem::path& folder,
 			const std::vector<GlobMatcher>& commonIgnoreGlobMatcherList,
 			const Config& config,
@@ -51,30 +75,8 @@ namespace sync
 		{
 			GlobMatcherList globMatcherList = {.ignoreList = commonIgnoreGlobMatcherList, .forceIncludeList = {}};
 			const auto gitIgnoreFileList = detail::getFileList(folder, true, globMatcherList);
-			std::string gitIgnoreContent;
 			for (const auto& gitIgnoreFile : gitIgnoreFileList)
-			{
-				if (!utils::file::tryReadFile(gitIgnoreFile, gitIgnoreContent)) continue;
-				const auto gitIgnoreDir = gitIgnoreFile.parent_path();
-				for (const auto& line : utils::str::split(gitIgnoreContent, '\n'))
-				{
-					if (line.empty()) continue;
-					std::string pattern(line);
-					if (pattern.back() == '\r') pattern.pop_back();
-					if (pattern.empty() || pattern[0] == '#') continue;
-
-					const bool bNegate = pattern[0] == '!';
-					if (bNegate) pattern.erase(0, 1);
-					if (!pattern.empty() && pattern[0] == '/') pattern.erase(0, 1);
-					// a negated folder is neither force-included nor ignored
-					if (bNegate && (pattern.ends_with('/') || std::filesystem::is_directory(gitIgnoreDir / pattern)))
-						continue;
-
-					const GlobMatcher matcher(gitIgnoreDir / "**" / pattern);
-					if (bNegate) globMatcherList.forceIncludeList.push_back(matcher);
-					else globMatcherList.ignoreList.push_back(matcher);
-				}
-			}
+				detail::updateMatchersFromGitIgnore(gitIgnoreFile, globMatcherList);
 			const auto fileList = detail::getFileList(folder, false, globMatcherList);
 		}
 	} // namespace detail

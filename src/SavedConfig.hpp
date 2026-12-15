@@ -15,20 +15,12 @@ enum class ESyncType : uint8_t
 
 JW_JSON_ENUM(ESyncType, AUTO, PARTIAL, MANUAL);
 
-struct FileData
-{
-	uint64_t lastSyncTime;
-	ESyncType syncType;
-};
-
-JW_JSON_OBJECT(FileData, lastSyncTime, syncType);
-
 struct FolderData
 {
-	std::map<std::string, FileData> fileDataMap; // key is file relative path
+	std::map<std::string, uint64_t> lastSyncTimeMap; // key is file relative path, value is last sync time
 };
 
-JW_JSON_OBJECT(FolderData, fileDataMap);
+JW_JSON_OBJECT(FolderData, lastSyncTimeMap);
 
 struct SavedConfig
 {
@@ -36,7 +28,7 @@ struct SavedConfig
 	std::string diffCommand;
 	std::set<std::string> folderToSyncList;			 // relative paths for local, global paths for global
 	std::set<std::string> pathToIgnoreList;			 // relative paths
-	std::map<std::string, FolderData> folderDataMap; // key is folder
+	std::map<std::string, FolderData> folderDataMap; // key is folderToSync path, value is folder data
 };
 
 JW_JSON_OBJECT(SavedConfig, editorCommand, diffCommand, folderToSyncList, pathToIgnoreList, folderDataMap);
