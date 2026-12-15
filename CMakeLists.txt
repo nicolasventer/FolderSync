@@ -60,11 +60,32 @@ target_include_directories(FolderSync
 target_link_libraries(FolderSync PRIVATE project_warnings)
 
 # -------------------------------
+# Project generator
+# -------------------------------
+add_executable(ProjectGenerator)
+set_target_properties(ProjectGenerator PROPERTIES OUTPUT_NAME project_generator)
+
+target_sources(ProjectGenerator
+  PRIVATE
+  include/jwrap/yyjson/yyjson.c
+  project_generator/main.cpp
+)
+
+target_include_directories(ProjectGenerator
+  PUBLIC
+  project_generator
+  src
+  include
+)
+
+target_link_libraries(ProjectGenerator PRIVATE project_warnings)
+
+# -------------------------------
 # Installation
 # -------------------------------
 
 # Install binary
-install(TARGETS FolderSync
+install(TARGETS FolderSync ProjectGenerator
   RUNTIME DESTINATION bin
 )
 
