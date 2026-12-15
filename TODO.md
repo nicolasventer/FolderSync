@@ -25,81 +25,69 @@ Checklist for the target interface in [README.md](README.md).
 
 ## To implement
 
-- [ ] Open each differing pair with the configured diff command (`$editor --diff $1 $2` by default). See [Sync run](#sync-run).
-- [ ] Interactive keys: `c` continue, `q` quit, `p` postpone. See [Sync run](#sync-run).
-- [ ] Save the last sync time when `c` is pressed. See [Sync run](#sync-run).
-- [ ] `run --non-interactive`: print each diff, delete, or create when it is found. See [Sync run](#sync-run).
+- [x] Open each differing pair with the configured diff command (`$editor --diff $1 $2` by default). See [Sync run](#sync-run).
+- [x] Interactive keys: `c` continue, `q` quit, `p` postpone. See [Sync run](#sync-run).
+- [x] Save the last sync time when `c` is pressed. See [Sync run](#sync-run).
+- [x] `run --non-interactive`: print each diff, delete, or create when it is found. See [Sync run](#sync-run).
 - [ ] `status`: list every file not yet synced, or not yet confirmed synced
 
 ## Sync run
 
-Sync run compares the copies in the synced folders. A diff uses the saved command (`$editor --diff $1 $2` by default), with `$file` and `$otherFile` as the two paths. Sync run has no per-file mode and no merge.
+Sync run compares the copies of each relative path across `folderToSyncList`. One pass, no repeat, no per-file mode, and no merge. `lastSyncTimeMap` stores one time per relative path, in Unix epoch milliseconds.
 
-Interactive mode prints and runs each diff as soon as it is found, then waits for a key. Non-interactive mode prints each diff, delete, or create as soon as it is found. One pass, and the lines are not stored.
-
-A folder that has been synced stays a source for the others. In interactive mode the full pass runs again when a pass updates a sync time, so a folder just synced is used while syncing the remaining folders. The repeat stops when a pass changes nothing.
+Only regular text files are collected. A file with a NUL byte is skipped. Every folder shares one ignore list: `pathToIgnoreList`, then each folder's `.gitignore` rules.
 
 ```text
-repeat
-  for each $folder
-    for each $file
-      if sync time newer than file time --> continue
-      for each $otherFile newer than $file
-        if same --> continue
-        if interactive
-          print and execute the diff now
-          wait for c, p, q
-          q --> stop
-          c --> update sync time
-          p --> continue
-        else
-          print the diff command
-    if a containing folder's update time is newer than the sync time
-      if a stored file is now missing --> deletion
-      if a file is new --> creation
-      if interactive
-        deletion: ask to delete (y / n / o)
-        creation: ask to create (y / n / o)
-        y --> apply it and update sync time
-        n --> skip
-        o --> open the existing file, then ask again
-      else
-        print the delete or create line
-  if interactive
-    if no sync time was updated --> stop
+for each folder
+  collect .gitignore paths and add them to the shared matchers
+for each folder
+  collect text relative paths into one set
+for each relative path
+  for each folder
+    record the file mtime, or absent when the file is missing
+for each relative path
+  if lastSyncTime is newer than every copy and every missing directory --> sync checked
   else
-    stop
+    latest = the copy with the greatest mtime
+    for each folder
+      present, older than latest, contents differ --> diff
+      absent, directory newer than latest --> delete the existing copies
+      absent otherwise --> create from latest
+    q --> stop, then print the log
+    i --> ignore this path, write the config, newly synced
+    p --> not synced
+    c, y, n, or nothing to ask --> set lastSyncTime, write the config, newly synced
+print sync checked, newly synced, not synced
 ```
 
-For each folder in `folderToSyncList`, walk each file that `sync run` already collects (regular files, `.gitignore` and `--ignore` applied).
+The latest copy is the existing file with the greatest modification time. A tie keeps the first folder in `folderToSyncList` order. A diff is raised on a copy whose time is strictly older than that latest copy and whose bytes differ. The saved command is expanded in one scan: `$editor` is the editor, `$1` and `$file` are the older path, `$2` and `$otherFile` are the latest path. Substituted paths are double-quoted.
 
-- If that file's `lastSyncTime` is newer than the file's modification time, skip it for this visit. Skipping it here does not remove it from the `$otherFile` side. When the loop is on folder B, a copy in folder A that has already been synced is still a candidate, and it is used when that copy is newer than B's file.
-- Otherwise, for each other synced folder, take the file at the same relative path. If that other copy's modification time is newer than this file's, and the two contents differ, that pair is a diff. Identical contents are skipped.
+`lastSyncTime` skips the path when it is strictly newer than every existing copy and strictly newer than the containing directory of every missing copy. A path with no stored sync time is not skipped. A skipped path counts as sync checked and is not written again.
 
-**Interactive diff.** Print the command and run it immediately. Then show `c: continue, p: post-pone, q: quit`.
+**Interactive diff.** Print the command and run it, then show `c: continue, p: post-pone, q: quit, i: ignore`.
 
-- `q` stops the whole sync.
-- `c` sets `lastSyncTime` to now on the `FileData` for that folder and relative path. Later files in this pass already see it. If this pass updates any sync time, the full loop starts again so folders visited earlier can use it.
-- `p` leaves `lastSyncTime` unchanged. A pass that only postpones does not start again.
+- `c` accepts this diff. The sync time is written after the path is finished.
+- `p` leaves `lastSyncTime` unchanged. The other folders for this path are still visited. The path ends not synced.
+- `q` stops the run without counting the current path. Paths not reached are left out. The log is still printed.
+- `i` inserts the relative path into `pathToIgnoreList` and writes the config immediately. The rest of this path is skipped. No sync time is set. The path counts as newly synced.
 
-**Deletion and creation.** A directory listing misses a removed file, and a new name shows up only as a directory change. A directory's update time changes when a child is added or removed. When that update time is newer than the sync time:
+**Deletion and creation.** For a missing copy, compare that folder's containing directory with the latest copy. A directory that is strictly newer is a deletion: ask to delete each existing copy, once. Otherwise it is a creation: ask to copy the latest file into the folder that lacks it.
 
-- A path stored in `folderDataMap` that is gone is a deletion. Ask to delete the copy that still exists in another synced folder.
-- A file that is present here and absent from another synced folder, and was not stored there, is a creation. Ask to create it in the folder that does not have it.
+Interactive prompt: `y: yes, n: no, o: open, i: ignore`.
 
-Interactive prompt: `y` / `n`, or `o` to open.
+- `y` applies it. Delete removes that existing copy. Create copies the latest file, creating parent directories. The sync time is written after the path is finished, when no answer was `p` or `i`.
+- `n` on delete does nothing. `n` on create writes an empty file at the destination and deletes it, so the parent directory's modification time changes. `n` still allows the sync mark. When that mark would not be strictly newer than a directory touched by a refused create, it is stored one millisecond later.
+- `o` opens the file already on disk (the copy that would be deleted, or the latest file that would be copied) and shows the same prompt again.
+- `i` is the same ignore as on a diff.
 
-- `y` applies it. Delete removes the remaining copy. Create copies the new file into the folder that lacks it. Then set the sync time, the same way `c` does, so this pass can start again.
-- `n` skips it and does not change the sync time. A pass that only answers `n` does not start again.
-- `o` opens the existing file (the copy that would be deleted, or the new file that would be copied), then asks `y` / `n` / `o` again.
+A path with nothing to ask, and no `p` or `i`, is marked the same way as `c`, `y`, and `n`. Each `setSyncTime` is followed immediately by a write of the config.
 
-**Non-interactive** (`--non-interactive`). One pass. Print each diff command and each delete or create line when it is found. Do not store them, do not run them, and do not ask for a key.
+**Non-interactive** (`--non-interactive`). Print each diff command, `delete <path>`, or `create <source> -> <dest>` when it is found. Do not run the diff, do not copy or delete, and do not ask for a key. Those paths count as sync checked and not synced. A path already covered by `lastSyncTime` still counts as sync checked only.
 
-### Notes
+At the end, including after `q`, print `sync checked`, `newly synced`, and `not synced`.
 
-- `$otherFile` is the same relative path in another synced folder. "Newer" is that copy's modification time compared with this file's modification time. The diff is raised while visiting the older file.
-- "Same" means the file contents are equal.
-- "Sync time newer than file time" is strict: `lastSyncTime` greater than the file modification time. A file with no stored sync time is not skipped.
-- The repeat is interactive only. Syncing A updates A's sync time. The next pass, while syncing B, uses A's copy as `$otherFile`. The loop stops when a pass updates no sync time.
-- The deletion check uses the parent directory's modification time against the sync time of the stored paths in that directory. The sync time is the stored per-file `lastSyncTime`.
-- `o` opens the file that is already on disk. It does not apply the delete or the create.
+- sync checked: every path finished in this run
+- newly synced: finished with `c`, `i`, `y`, `n`, or with nothing to ask
+- not synced: finished with `p`, or printed in non-interactive mode and not already covered by `lastSyncTime`
+
+A path skipped because its sync time is already newer is sync checked, and it is not newly synced.

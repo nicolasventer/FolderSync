@@ -2,10 +2,22 @@
 #include "Config.hpp"
 #include "GlobMatcher.hpp"
 #include "SavedConfig.hpp"
+#include "keyboard/Keyboard.hpp"
+#include "main_pipeline.hpp"
 #include "utils/file.hpp"
 #include "utils/str.hpp"
+#include "utils/time.hpp"
+#include <cctype>
+#include <cstdint>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace sync
@@ -19,6 +31,57 @@ namespace sync
 				std::vector<GlobMatcher> ignoreList;
 				std::vector<GlobMatcher> forceIncludeList;
 			};
+
+			struct FolderFile
+			{
+				std::string folder;
+				std::optional<uint64_t> epochMs;
+			};
+
+			struct SyncCountTrack
+			{
+				uint64_t syncChecked = 0;
+				uint64_t newlySynced = 0;
+				uint64_t notSynced = 0;
+
+				void log() const
+				{
+					std::cout << "sync checked: " << syncChecked << ", newly synced: " << newlySynced << ", not synced: " << notSynced
+							  << std::endl;
+				}
+			};
+
+			struct RunState
+			{
+				bool bInteractive = false;
+				bool bQuit = false;
+				SyncCountTrack syncCountTrack;
+			};
+
+			enum class EAction : uint8_t
+			{
+				Continue,
+				Postpone,
+				Quit,
+				Yes,
+				No,
+				Open,
+				Ignore
+			};
+
+			enum class EStep : uint8_t
+			{
+				Continue,
+				StopFile,
+				StopRun
+			};
+
+			struct LatestCopy
+			{
+				std::filesystem::path path;
+				uint64_t epochMs = 0;
+				bool bFound = false;
+			};
 		} // namespace
 
 		static bool isFileIgnored(const std::filesystem::path& file, const GlobMatcherList& globMatcherList)
@@ -30,18 +93,21 @@ namespace sync
 			return false;
 		}
 
-		static std::vector<std::filesystem::path> getFileList(
-			const std::filesystem::path& folder, bool bOnlyGitIgnore, const GlobMatcherList& globMatcherList)
+		static void updateFileSet(const std::filesystem::path& folder,
+			std::set<std::string>& fileSet,
+			bool bOnlyGitIgnore,
+			const GlobMatcherList& globMatcherList)
 		{
-			std::vector<std::filesystem::path> fileList;
-			for (const auto& entry : std::filesystem::recursive_directory_iterator(folder))
+			namespace fs = std::filesystem;
+			if (!fs::is_directory(folder)) return;
+			for (const auto& entry : fs::recursive_directory_iterator(folder))
 			{
 				if (!entry.is_regular_file()) continue;
 				if (bOnlyGitIgnore && entry.path().filename() != ".gitignore") continue;
 				if (isFileIgnored(entry.path(), globMatcherList)) continue;
-				fileList.push_back(entry.path());
+				if (!bOnlyGitIgnore && !utils::file::isTextFile(entry.path())) continue;
+				fileSet.insert(fs::relative(entry.path(), folder).generic_string());
 			}
-			return fileList;
 		}
 
 		static void updateMatchersFromGitIgnore(const std::filesystem::path& gitIgnoreFile, GlobMatcherList& globMatcherList)
@@ -68,36 +134,436 @@ namespace sync
 			}
 		}
 
-		static void runFolder(const std::filesystem::path& folder,
-			const std::vector<GlobMatcher>& commonIgnoreGlobMatcherList,
-			const Config& config,
-			SavedConfig& savedConfig)
+		static void updateFolderFileMap(
+			std::map<std::string, std::vector<FolderFile>>& folderFileMap, const std::string& relativePath, const std::string& folder)
 		{
-			GlobMatcherList globMatcherList = {.ignoreList = commonIgnoreGlobMatcherList, .forceIncludeList = {}};
-			const auto gitIgnoreFileList = detail::getFileList(folder, true, globMatcherList);
-			for (const auto& gitIgnoreFile : gitIgnoreFileList)
-				detail::updateMatchersFromGitIgnore(gitIgnoreFile, globMatcherList);
-			const auto fileList = detail::getFileList(folder, false, globMatcherList);
+			namespace fs = std::filesystem;
+			const fs::path path = fs::path(folder) / relativePath;
+			std::optional<uint64_t> epochMs;
+			if (fs::is_regular_file(path)) epochMs = utils::time::toEpochMs(fs::last_write_time(path));
+			folderFileMap[relativePath].push_back(FolderFile{.folder = folder, .epochMs = epochMs});
+		}
+
+		static std::filesystem::path findContainingDir(const std::filesystem::path& path)
+		{
+			namespace fs = std::filesystem;
+			fs::path current = path.parent_path();
+			while (!current.empty())
+			{
+				if (fs::exists(current)) return current;
+				const auto parent = current.parent_path();
+				if (parent == current) break;
+				current = parent;
+			}
+			return {};
+		}
+
+		static std::string getDiffCommand(const std::string& command,
+			const std::string& editor,
+			const std::filesystem::path& file,
+			const std::filesystem::path& otherFile)
+		{
+			const std::string quotedFile = utils::str::quotePath(file.string());
+			const std::string quotedOther = utils::str::quotePath(otherFile.string());
+			std::string result;
+			for (std::size_t index = 0; index < command.size();)
+			{
+				if (command.compare(index, 10, "$otherFile") == 0)
+				{
+					result += quotedOther;
+					index += 10;
+				}
+				else if (command.compare(index, 7, "$editor") == 0)
+				{
+					result += editor;
+					index += 7;
+				}
+				else if (command.compare(index, 5, "$file") == 0)
+				{
+					result += quotedFile;
+					index += 5;
+				}
+				else if (command.compare(index, 2, "$2") == 0)
+				{
+					result += quotedOther;
+					index += 2;
+				}
+				else if (command.compare(index, 2, "$1") == 0)
+				{
+					result += quotedFile;
+					index += 2;
+				}
+				else result.push_back(command[index++]);
+			}
+			return result;
+		}
+
+		static void runCommand(const std::string& command)
+		{
+			std::system(command.c_str()); // NOLINT(cert-env33-c)
+		}
+
+		static char readKey(std::string_view prompt, std::string_view accepted)
+		{
+			std::cout << prompt << std::endl;
+			Keyboard keyboard;
+			for (;;)
+			{
+				const int key = keyboard.getKey();
+				if (key < 0) continue;
+				const auto lowered = static_cast<char>(std::tolower(static_cast<unsigned char>(key)));
+				if (accepted.find(lowered) != std::string_view::npos) return lowered;
+			}
+		}
+
+		static void openFile(const std::string& editor, const std::filesystem::path& path)
+		{
+			runCommand(editor + " " + utils::str::quotePath(path.string()));
+		}
+
+		static void copyFileTo(const std::filesystem::path& source, const std::filesystem::path& dest)
+		{
+			namespace fs = std::filesystem;
+			if (!fs::is_regular_file(source)) return;
+			if (dest.has_parent_path()) fs::create_directories(dest.parent_path());
+			fs::copy_file(source, dest, fs::copy_options::overwrite_existing);
+		}
+
+		static void touchRefusedCreate(const std::filesystem::path& destPath)
+		{
+			namespace fs = std::filesystem;
+			if (destPath.has_parent_path()) fs::create_directories(destPath.parent_path());
+			std::ofstream file(destPath, std::ios::binary);
+			file.close();
+			fs::remove(destPath);
+		}
+
+		static EAction actionFromDiffKey(char key)
+		{
+			switch (key)
+			{
+			case 'c': return EAction::Continue;
+			case 'p': return EAction::Postpone;
+			case 'q': return EAction::Quit;
+			case 'i': return EAction::Ignore;
+			default: return EAction::Postpone;
+			}
+		}
+
+		static EAction actionFromYesNoKey(char key)
+		{
+			switch (key)
+			{
+			case 'y': return EAction::Yes;
+			case 'n': return EAction::No;
+			case 'i': return EAction::Ignore;
+			default: return EAction::No;
+			}
+		}
+
+		static EAction handleDiff(RunState& runState,
+			const std::string& editor,
+			const std::string& diffCommand,
+			const std::filesystem::path& file,
+			const std::filesystem::path& latest)
+		{
+			const auto command = getDiffCommand(diffCommand, editor, file, latest);
+			std::cout << command << std::endl;
+			if (!runState.bInteractive) return EAction::Postpone;
+			runCommand(command);
+			return actionFromDiffKey(readKey("c: continue, p: post-pone, q: quit, i: ignore", "cpqi"));
+		}
+
+		static EAction handleDeletion(RunState& runState, const std::string& editor, const std::filesystem::path& remainingPath)
+		{
+			namespace fs = std::filesystem;
+			std::cout << "delete " << remainingPath.string() << std::endl;
+			if (!runState.bInteractive) return EAction::Postpone;
+			for (;;)
+			{
+				const char key = readKey("y: yes, n: no, o: open, i: ignore", "ynoi");
+				if (key == 'o')
+				{
+					openFile(editor, remainingPath);
+					continue;
+				}
+				const auto action = actionFromYesNoKey(key);
+				if (action == EAction::Yes) fs::remove(remainingPath);
+				return action;
+			}
+		}
+
+		static EAction handleCreation(
+			RunState& runState, const std::string& editor, const std::filesystem::path& source, const std::filesystem::path& dest)
+		{
+			std::cout << "create " << source.string() << " -> " << dest.string() << std::endl;
+			if (!runState.bInteractive) return EAction::Postpone;
+			for (;;)
+			{
+				const char key = readKey("y: yes, n: no, o: open, i: ignore", "ynoi");
+				if (key == 'o')
+				{
+					openFile(editor, source);
+					continue;
+				}
+				const auto action = actionFromYesNoKey(key);
+				if (action == EAction::Yes) copyFileTo(source, dest);
+				if (action == EAction::No) touchRefusedCreate(dest);
+				return action;
+			}
+		}
+
+		static void ignorePath(const Config& config, SavedConfig& savedConfig, const std::string& relativePath)
+		{
+			savedConfig.pathToIgnoreList.insert(relativePath);
+			writeSavedConfig(config, savedConfig);
+		}
+
+		static bool bSyncTimeNewer(
+			const SavedConfig& savedConfig, const std::string& relativePath, const std::vector<FolderFile>& folderFiles)
+		{
+			namespace fs = std::filesystem;
+			const auto syncTime = savedConfig.findSyncTime(relativePath);
+			if (!syncTime) return false;
+			for (const auto& folderFile : folderFiles)
+			{
+				if (folderFile.epochMs)
+				{
+					if (!(*syncTime > *folderFile.epochMs)) return false;
+					continue;
+				}
+				const auto dir = findContainingDir(fs::path(folderFile.folder) / relativePath);
+				if (dir.empty() || !fs::exists(dir)) return false;
+				if (!(*syncTime > utils::time::toEpochMs(fs::last_write_time(dir)))) return false;
+			}
+			return true;
+		}
+
+		static LatestCopy findLatest(const std::string& relativePath, const std::vector<FolderFile>& folderFiles)
+		{
+			namespace fs = std::filesystem;
+			LatestCopy latest;
+			for (const auto& folderFile : folderFiles)
+			{
+				if (!folderFile.epochMs) continue;
+				if (latest.bFound && !(*folderFile.epochMs > latest.epochMs)) continue;
+				latest.bFound = true;
+				latest.epochMs = *folderFile.epochMs;
+				latest.path = fs::path(folderFile.folder) / relativePath;
+			}
+			return latest;
+		}
+
+		static EStep consumeAction(EAction action,
+			RunState& runState,
+			const Config& config,
+			SavedConfig& savedConfig,
+			const std::string& relativePath,
+			bool& bPostpone)
+		{
+			switch (action)
+			{
+			case EAction::Continue:
+			case EAction::Yes:
+			case EAction::No:
+			case EAction::Open: return EStep::Continue;
+			case EAction::Postpone:
+				bPostpone = true;
+				return EStep::Continue;
+			case EAction::Ignore:
+				ignorePath(config, savedConfig, relativePath);
+				++runState.syncCountTrack.syncChecked;
+				++runState.syncCountTrack.newlySynced;
+				return EStep::StopFile;
+			case EAction::Quit:
+				runState.bQuit = true;
+				return EStep::StopRun;
+			}
+			return EStep::Continue;
+		}
+
+		static EAction processExisting(RunState& runState,
+			const std::string& editor,
+			const std::string& diffCommand,
+			const std::string& relativePath,
+			const FolderFile& folderFile,
+			const LatestCopy& latest)
+		{
+			namespace fs = std::filesystem;
+			if (!folderFile.epochMs || !latest.bFound || !(*folderFile.epochMs < latest.epochMs)) return EAction::Continue;
+			const auto path = fs::path(folderFile.folder) / relativePath;
+			if (!fs::is_regular_file(path) || utils::file::contentsEqual(path, latest.path)) return EAction::Continue;
+			return handleDiff(runState, editor, diffCommand, path, latest.path);
+		}
+
+		static EAction askDeletes(RunState& runState,
+			const std::string& editor,
+			const std::string& relativePath,
+			const std::vector<FolderFile>& folderFiles,
+			std::set<std::string>& askedFolders)
+		{
+			namespace fs = std::filesystem;
+			bool bPostpone = false;
+			for (const auto& copy : folderFiles)
+			{
+				if (!copy.epochMs || !askedFolders.insert(copy.folder).second) continue;
+				const auto path = fs::path(copy.folder) / relativePath;
+				if (!fs::is_regular_file(path)) continue;
+				const auto action = handleDeletion(runState, editor, path);
+				if (action == EAction::Quit || action == EAction::Ignore) return action;
+				if (action == EAction::Postpone) bPostpone = true;
+			}
+			return bPostpone ? EAction::Postpone : EAction::Continue;
+		}
+
+		static bool bDirectoryNewer(const std::filesystem::path& dest, uint64_t latestMs)
+		{
+			namespace fs = std::filesystem;
+			const auto dir = findContainingDir(dest);
+			if (dir.empty() || !fs::exists(dir)) return false;
+			return utils::time::toEpochMs(fs::last_write_time(dir)) > latestMs;
+		}
+
+		static EAction processMissing(RunState& runState,
+			const std::string& editor,
+			const std::string& relativePath,
+			const FolderFile& folderFile,
+			const std::vector<FolderFile>& folderFiles,
+			const LatestCopy& latest,
+			std::set<std::string>& askedFolders,
+			std::vector<std::filesystem::path>& refusedDests)
+		{
+			namespace fs = std::filesystem;
+			if (!latest.bFound) return EAction::Continue;
+			const auto dest = fs::path(folderFile.folder) / relativePath;
+			if (bDirectoryNewer(dest, latest.epochMs)) return askDeletes(runState, editor, relativePath, folderFiles, askedFolders);
+			const auto action = handleCreation(runState, editor, latest.path, dest);
+			if (action == EAction::No) refusedDests.push_back(dest);
+			return action;
+		}
+
+		static uint64_t syncTimeAfterTouch(const std::vector<std::filesystem::path>& refusedDests)
+		{
+			namespace fs = std::filesystem;
+			auto timeMs = utils::time::nowEpochMs();
+			for (const auto& dest : refusedDests)
+			{
+				const auto dir = dest.parent_path();
+				if (dir.empty() || !fs::exists(dir)) continue;
+				const auto dirMs = utils::time::toEpochMs(fs::last_write_time(dir));
+				if (timeMs <= dirMs) timeMs = dirMs + 1;
+			}
+			return timeMs;
+		}
+
+		static void markSynced(const Config& config,
+			SavedConfig& savedConfig,
+			const std::string& relativePath,
+			const std::vector<std::filesystem::path>& refusedDests)
+		{
+			savedConfig.setSyncTime(relativePath, syncTimeAfterTouch(refusedDests));
+			writeSavedConfig(config, savedConfig);
+		}
+
+		static void runFile(RunState& runState,
+			const Config& config,
+			SavedConfig& savedConfig,
+			const std::string& editor,
+			const std::string& diffCommand,
+			const std::string& relativePath,
+			const std::vector<FolderFile>& folderFiles)
+		{
+			if (bSyncTimeNewer(savedConfig, relativePath, folderFiles))
+			{
+				++runState.syncCountTrack.syncChecked;
+				return;
+			}
+
+			const auto latest = findLatest(relativePath, folderFiles);
+			bool bPostpone = false;
+			std::set<std::string> askedFolders;
+			std::vector<std::filesystem::path> refusedDests;
+			for (const auto& folderFile : folderFiles)
+			{
+				const auto action = folderFile.epochMs ? processExisting(runState, editor, diffCommand, relativePath, folderFile, latest)
+													   : processMissing(runState,
+															 editor,
+															 relativePath,
+															 folderFile,
+															 folderFiles,
+															 latest,
+															 askedFolders,
+															 refusedDests);
+				const auto step = consumeAction(action, runState, config, savedConfig, relativePath, bPostpone);
+				if (step != EStep::Continue) return;
+			}
+
+			if (!runState.bInteractive || bPostpone)
+			{
+				++runState.syncCountTrack.syncChecked;
+				++runState.syncCountTrack.notSynced;
+				return;
+			}
+
+			markSynced(config, savedConfig, relativePath, refusedDests);
+			++runState.syncCountTrack.syncChecked;
+			++runState.syncCountTrack.newlySynced;
+		}
+
+		static GlobMatcherList makeMatcherList(const SavedConfig& savedConfig)
+		{
+			GlobMatcherList matchers;
+			for (const auto& pathToIgnore : savedConfig.pathToIgnoreList) matchers.ignoreList.emplace_back(pathToIgnore);
+			for (const auto& folder : savedConfig.folderToSyncList)
+			{
+				std::set<std::string> gitIgnoreFileSet;
+				updateFileSet(folder, gitIgnoreFileSet, true, matchers);
+				for (const auto& relativePath : gitIgnoreFileSet)
+					updateMatchersFromGitIgnore(std::filesystem::path(folder) / relativePath, matchers);
+			}
+			return matchers;
+		}
+
+		static std::map<std::string, std::vector<FolderFile>> makeFolderFileMap(const SavedConfig& savedConfig, const GlobMatcherList& matchers)
+		{
+			std::set<std::string> allFoldersFileSet;
+			for (const auto& folder : savedConfig.folderToSyncList) updateFileSet(folder, allFoldersFileSet, false, matchers);
+
+			std::map<std::string, std::vector<FolderFile>> folderFileMap;
+			for (const auto& relativePath : allFoldersFileSet)
+				for (const auto& folder : savedConfig.folderToSyncList) updateFolderFileMap(folderFileMap, relativePath, folder);
+			return folderFileMap;
 		}
 	} // namespace detail
 
 	void run(const Config& config, SavedConfig& savedConfig)
 	{
-		std::vector<GlobMatcher> commonIgnoreGlobMatcherList;
-		commonIgnoreGlobMatcherList.reserve(savedConfig.pathToIgnoreList.size());
-		for (const auto& pathToIgnore : savedConfig.pathToIgnoreList)
-			commonIgnoreGlobMatcherList.push_back(GlobMatcher(pathToIgnore));
-		for (const auto& folderToSync : savedConfig.folderToSyncList)
-			detail::runFolder(folderToSync, commonIgnoreGlobMatcherList, config, savedConfig);
+		detail::RunState runState;
+		runState.bInteractive = !config.sync.run.bNonInteractive;
+		const std::string editor = savedConfig.editorCommand.empty() ? DEFAULT_EDITOR_COMMAND : savedConfig.editorCommand;
+		const std::string diffCommand = savedConfig.diffCommand.empty() ? DEFAULT_DIFF_COMMAND : savedConfig.diffCommand;
+
+		const auto matchers = detail::makeMatcherList(savedConfig);
+		const auto folderFileMap = detail::makeFolderFileMap(savedConfig, matchers);
+		for (const auto& [relativePath, folderFiles] : folderFileMap)
+		{
+			detail::runFile(runState, config, savedConfig, editor, diffCommand, relativePath, folderFiles);
+			if (runState.bQuit) break;
+		}
+		runState.syncCountTrack.log();
 	}
 
 	void status(const Config& config, const SavedConfig& savedConfig)
 	{
 		// TODO: implement sync::status
+		(void)config;
+		(void)savedConfig;
 	}
 
 	void confirm(const Config& config, SavedConfig& savedConfig)
 	{
 		// TODO: implement sync::confirm
+		(void)config;
+		(void)savedConfig;
 	}
 } // namespace sync

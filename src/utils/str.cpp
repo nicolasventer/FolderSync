@@ -1,4 +1,5 @@
 #include "str.hpp"
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -32,6 +33,20 @@ namespace utils::str
 			pos = s.find(delimiter);
 		}
 		result.emplace_back(s);
+		return result;
+	}
+
+	std::string quotePath(std::string_view path)
+	{
+		std::string result;
+		result.reserve(path.size() + 2);
+		result.push_back('"');
+		for (const char character : path)
+		{
+			if (character == '"') result += "\\\"";
+			else result.push_back(character);
+		}
+		result.push_back('"');
 		return result;
 	}
 }; // namespace utils::str
