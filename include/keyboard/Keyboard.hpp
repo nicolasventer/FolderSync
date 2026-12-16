@@ -17,7 +17,7 @@ public:
 		tcgetattr(STDIN_FILENO, &oldt);
 		termios newt = oldt;
 
-		newt.c_lflag &= ~(ICANON | ECHO);
+		newt.c_lflag &= ~static_cast<tcflag_t>(ICANON | ECHO);
 		tcsetattr(STDIN_FILENO, TCSANOW, &newt);
 #endif
 	}

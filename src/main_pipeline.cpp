@@ -239,9 +239,10 @@ bool configSavedConfig(const Config& config, SavedConfig& savedConfig, const std
 	if (!config.config.diffCommand.empty()) savedConfig.diffCommand = config.config.diffCommand;
 	if (savedConfig.diffCommand.empty()) savedConfig.diffCommand = DEFAULT_DIFF_COMMAND;
 
-	auto getFolder = [&](const std::string& path) -> std::string
+	auto getFolder = [&](const std::string& pathStr) -> std::string
 	{
-		const auto pathFromInitialCwd = fs::path(path).is_absolute() ? path : initialCwd / path;
+		const auto path = fs::path(pathStr);
+		const auto pathFromInitialCwd = path.is_absolute() ? path : initialCwd / path;
 		return config.bGlobal ? fs::absolute(pathFromInitialCwd).string()
 							  : fs::relative(pathFromInitialCwd, fs::current_path()).string();
 	};
@@ -249,9 +250,10 @@ bool configSavedConfig(const Config& config, SavedConfig& savedConfig, const std
 	for (const auto& folderToRemove : config.config.folderToRemoveList)
 		savedConfig.folderToSyncList.erase(getFolder(folderToRemove));
 
-	auto getPath = [&](const std::string& path) -> std::string
+	auto getPath = [&](const std::string& pathStr) -> std::string
 	{
-		const auto absolutePathFromInitialCwd = fs::absolute(fs::path(path).is_absolute() ? path : initialCwd / path);
+		const auto path = fs::path(pathStr);
+		const auto absolutePathFromInitialCwd = fs::absolute(path.is_absolute() ? path : initialCwd / path);
 		for (const auto& folder : savedConfig.folderToSyncList)
 			if (utils::str::bStartWith(absolutePathFromInitialCwd.string(), folder))
 				return fs::relative(absolutePathFromInitialCwd, fs::path(folder)).string();

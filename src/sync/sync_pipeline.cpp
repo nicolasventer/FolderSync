@@ -20,7 +20,7 @@
 #include <string_view>
 #include <vector>
 
-namespace sync
+namespace main_sync
 {
 	namespace detail
 	{
@@ -46,8 +46,8 @@ namespace sync
 
 				void log() const
 				{
-					std::cout << "sync checked: " << syncChecked << ", newly synced: " << newlySynced << ", not synced: " << notSynced
-							  << std::endl;
+					std::cout << "sync checked: " << syncChecked << ", newly synced: " << newlySynced
+							  << ", not synced: " << notSynced << std::endl;
 				}
 			};
 
@@ -134,8 +134,9 @@ namespace sync
 			}
 		}
 
-		static void updateFolderFileMap(
-			std::map<std::string, std::vector<FolderFile>>& folderFileMap, const std::string& relativePath, const std::string& folder)
+		static void updateFolderFileMap(std::map<std::string, std::vector<FolderFile>>& folderFileMap,
+			const std::string& relativePath,
+			const std::string& folder)
 		{
 			namespace fs = std::filesystem;
 			const fs::path path = fs::path(folder) / relativePath;
@@ -248,7 +249,7 @@ namespace sync
 			case 'p': return EAction::Postpone;
 			case 'q': return EAction::Quit;
 			case 'i': return EAction::Ignore;
-			default: return EAction::Postpone;
+			default:  return EAction::Postpone;
 			}
 		}
 
@@ -259,7 +260,7 @@ namespace sync
 			case 'y': return EAction::Yes;
 			case 'n': return EAction::No;
 			case 'i': return EAction::Ignore;
-			default: return EAction::No;
+			default:  return EAction::No;
 			}
 		}
 
@@ -368,18 +369,14 @@ namespace sync
 			case EAction::Continue:
 			case EAction::Yes:
 			case EAction::No:
-			case EAction::Open: return EStep::Continue;
-			case EAction::Postpone:
-				bPostpone = true;
-				return EStep::Continue;
+			case EAction::Open:		return EStep::Continue;
+			case EAction::Postpone: bPostpone = true; return EStep::Continue;
 			case EAction::Ignore:
 				ignorePath(config, savedConfig, relativePath);
 				++runState.syncCountTrack.syncChecked;
 				++runState.syncCountTrack.newlySynced;
 				return EStep::StopFile;
-			case EAction::Quit:
-				runState.bQuit = true;
-				return EStep::StopRun;
+			case EAction::Quit: runState.bQuit = true; return EStep::StopRun;
 			}
 			return EStep::Continue;
 		}
@@ -438,7 +435,8 @@ namespace sync
 			namespace fs = std::filesystem;
 			if (!latest.bFound) return EAction::Continue;
 			const auto dest = fs::path(folderFile.folder) / relativePath;
-			if (bDirectoryNewer(dest, latest.epochMs)) return askDeletes(runState, editor, relativePath, folderFiles, askedFolders);
+			if (bDirectoryNewer(dest, latest.epochMs))
+				return askDeletes(runState, editor, relativePath, folderFiles, askedFolders);
 			const auto action = handleCreation(runState, editor, latest.path, dest);
 			if (action == EAction::No) refusedDests.push_back(dest);
 			return action;
@@ -487,15 +485,11 @@ namespace sync
 			std::vector<std::filesystem::path> refusedDests;
 			for (const auto& folderFile : folderFiles)
 			{
-				const auto action = folderFile.epochMs ? processExisting(runState, editor, diffCommand, relativePath, folderFile, latest)
-													   : processMissing(runState,
-															 editor,
-															 relativePath,
-															 folderFile,
-															 folderFiles,
-															 latest,
-															 askedFolders,
-															 refusedDests);
+				const auto action
+					= folderFile.epochMs
+						? processExisting(runState, editor, diffCommand, relativePath, folderFile, latest)
+						: processMissing(
+							  runState, editor, relativePath, folderFile, folderFiles, latest, askedFolders, refusedDests);
 				const auto step = consumeAction(action, runState, config, savedConfig, relativePath, bPostpone);
 				if (step != EStep::Continue) return;
 			}
@@ -526,7 +520,8 @@ namespace sync
 			return matchers;
 		}
 
-		static std::map<std::string, std::vector<FolderFile>> makeFolderFileMap(const SavedConfig& savedConfig, const GlobMatcherList& matchers)
+		static std::map<std::string, std::vector<FolderFile>> makeFolderFileMap(
+			const SavedConfig& savedConfig, const GlobMatcherList& matchers)
 		{
 			std::set<std::string> allFoldersFileSet;
 			for (const auto& folder : savedConfig.folderToSyncList) updateFileSet(folder, allFoldersFileSet, false, matchers);
@@ -557,15 +552,15 @@ namespace sync
 
 	void status(const Config& config, const SavedConfig& savedConfig)
 	{
-		// TODO: implement sync::status
+		// TODO: implement main_sync::status
 		(void)config;
 		(void)savedConfig;
 	}
 
 	void confirm(const Config& config, SavedConfig& savedConfig)
 	{
-		// TODO: implement sync::confirm
+		// TODO: implement main_sync::confirm
 		(void)config;
 		(void)savedConfig;
 	}
-} // namespace sync
+} // namespace main_sync

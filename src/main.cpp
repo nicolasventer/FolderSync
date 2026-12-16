@@ -34,9 +34,9 @@ int main(int argc, char* argv[])
 
 	if (config.command == ECommandType::Sync)
 	{
-		if (config.sync.command == ESyncCommand::Run) sync::run(config, savedConfig);
-		else if (config.sync.command == ESyncCommand::Status) sync::status(config, savedConfig);
-		else if (config.sync.command == ESyncCommand::Confirm) sync::confirm(config, savedConfig);
+		if (config.sync.command == ESyncCommand::Run) main_sync::run(config, savedConfig);
+		else if (config.sync.command == ESyncCommand::Status) main_sync::status(config, savedConfig);
+		else if (config.sync.command == ESyncCommand::Confirm) main_sync::confirm(config, savedConfig);
 		return EXIT_SUCCESS;
 	}
 

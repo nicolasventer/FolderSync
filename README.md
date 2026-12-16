@@ -96,6 +96,14 @@ git clone https://github.com/<your-user>/<your-repo>.git
 cd <your-repo>
 ```
 
+### Linux
+
+Ninja is required:
+
+```bash
+sudo apt-get install -y ninja-build
+```
+
 ### Build the project:
 
 _Change `.bat` to `.sh` for Linux._
