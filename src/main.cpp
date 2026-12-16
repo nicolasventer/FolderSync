@@ -28,7 +28,7 @@ int main(int argc, char* argv[])
 	if (config.command == ECommandType::Config)
 	{
 		if (!configSavedConfig(config, savedConfig, initialCwd)) return EXIT_FAILURE;
-		writeSavedConfig(config, savedConfig);
+		writeSavedConfig(config, savedConfig, true);
 		return EXIT_SUCCESS;
 	}
 

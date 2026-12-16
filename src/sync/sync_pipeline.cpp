@@ -212,7 +212,9 @@ namespace sync
 				const int key = keyboard.getKey();
 				if (key < 0) continue;
 				const auto lowered = static_cast<char>(std::tolower(static_cast<unsigned char>(key)));
-				if (accepted.find(lowered) != std::string_view::npos) return lowered;
+				if (accepted.find(lowered) == std::string_view::npos) continue;
+				std::cout << std::endl;
+				return lowered;
 			}
 		}
 
@@ -316,7 +318,7 @@ namespace sync
 		static void ignorePath(const Config& config, SavedConfig& savedConfig, const std::string& relativePath)
 		{
 			savedConfig.pathToIgnoreList.insert(relativePath);
-			writeSavedConfig(config, savedConfig);
+			writeSavedConfig(config, savedConfig, false);
 		}
 
 		static bool bSyncTimeNewer(
@@ -462,7 +464,7 @@ namespace sync
 			const std::vector<std::filesystem::path>& refusedDests)
 		{
 			savedConfig.setSyncTime(relativePath, syncTimeAfterTouch(refusedDests));
-			writeSavedConfig(config, savedConfig);
+			writeSavedConfig(config, savedConfig, false);
 		}
 
 		static void runFile(RunState& runState,

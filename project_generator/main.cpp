@@ -1,5 +1,6 @@
 #include "SavedConfig.hpp"
 #include "jwrap/jwrap.hpp"
+#include <chrono>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -10,6 +11,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -149,7 +151,13 @@ int main(int argc, char* argv[])
 
 		const ProjectSpec spec = readSpec(arguments.specPath);
 		const std::filesystem::path outRoot = prepareOutDir(arguments.outDir);
-		for (const Entry& entry : spec.entries) createEntry(outRoot, entry);
+		// File times come back in whole seconds, so each entry waits until the next write
+		// falls in a later second. That keeps a later copy, and a directory written later, newer.
+		for (const Entry& entry : spec.entries)
+		{
+			createEntry(outRoot, entry);
+			std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+		}
 		if (spec.savedConfig.has_value()) writeSavedConfig(outRoot, *spec.savedConfig);
 	}
 	catch (const std::exception& exception)

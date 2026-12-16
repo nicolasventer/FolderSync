@@ -1,0 +1,35 @@
+{
+  "entries": [
+    { "path": "left/removed.txt", "content": "gone\n" },
+    { "path": "right/dropped.txt", "content": "gone\n" },
+    { "path": "left/changed.txt", "content": "left\n" },
+    { "path": "right/changed.txt", "content": "right\n" },
+    { "path": "right/edited.txt", "content": "right\n" },
+    { "path": "left/edited.txt", "content": "left\n" },
+    { "path": "left/same.txt", "content": "same\n" },
+    { "path": "right/same.txt", "content": "same\n" },
+    { "path": "right/nested/keep.txt", "content": "keep\n" },
+    { "path": "left/nested/keep.txt", "content": "keep\n" },
+    { "path": "right/fresh.txt", "content": "new\n" },
+    { "path": "left/fresh.txt", "content": "old\n" },
+    { "path": "left/skip_me.txt", "content": "skip left\n" },
+    { "path": "right/skip_me.txt", "content": "skip right\n" },
+    { "path": "right/.gitignore", "content": "*.log\n" },
+    { "path": "left/.gitignore", "content": "*.log\n" },
+    { "path": "left/noise.log", "content": "noise\n" },
+    { "path": "right/noise.log", "content": "noise\n" },
+    { "path": "right/binary.dat", "content": "hello\u0000world" },
+    { "path": "left/binary.dat", "content": "hello\u0000world" },
+    { "path": "left/nested/extra.txt", "content": "extra\n" },
+    { "path": "right/added.txt", "content": "new\n" }
+  ],
+  "savedConfig": {
+    "editorCommand": "code",
+    "diffCommand": "$editor --diff $1 $2",
+    "folderToSyncList": ["left", "right"],
+    "pathToIgnoreList": ["**/skip_me.txt"],
+    "lastSyncTimeMap": {
+      "fresh.txt": 4102444800000
+    }
+  }
+}

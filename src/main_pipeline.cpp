@@ -272,7 +272,7 @@ bool configSavedConfig(const Config& config, SavedConfig& savedConfig, const std
 	return true;
 }
 
-void writeSavedConfig(const Config& config, const SavedConfig& savedConfig)
+void writeSavedConfig(const Config& config, const SavedConfig& savedConfig, bool bLog)
 {
 	namespace fs = std::filesystem;
 
@@ -281,6 +281,7 @@ void writeSavedConfig(const Config& config, const SavedConfig& savedConfig)
 	std::ofstream ofs(configPath);
 	ofs << jw::stringify(jw::to_value(savedConfig), true);
 	ofs.close();
+	if (!bLog) return;
 	const auto fullPath = fs::absolute(configPath).string();
 	const auto fileName = configPath.filename().string();
 	std::cout << fileName << (bCreated ? " created " : " updated ") << fullPath << std::endl;

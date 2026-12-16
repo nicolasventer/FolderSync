@@ -15,4 +15,4 @@ std::optional<SavedConfig> readConfig(bool bLocal, bool& outbGlobal);
 
 bool configSavedConfig(const Config& config, SavedConfig& savedConfig, const std::filesystem::path& initialCwd);
 
-void writeSavedConfig(const Config& config, const SavedConfig& savedConfig);
+void writeSavedConfig(const Config& config, const SavedConfig& savedConfig, bool bLog);
