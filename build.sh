@@ -2,8 +2,6 @@
 
 cmake --build build "$@" || exit $?
 
-cp -f "build/folder_sync.exe" "."
-cp -f "build/project_generator.exe" "."
+cp -f "build/folder_sync" "."
 
-echo "folder_sync.exe built"
-echo "project_generator.exe built"
+echo "folder_sync built"

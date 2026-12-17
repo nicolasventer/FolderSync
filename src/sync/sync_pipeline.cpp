@@ -133,7 +133,7 @@ namespace main_sync
 				// a negated folder is neither force-included nor ignored
 				if (bNegate && (pattern.ends_with('/') || std::filesystem::is_directory(gitIgnoreDir / pattern))) continue;
 
-				const GlobMatcher matcher(gitIgnoreDir / "**" / pattern);
+				const GlobMatcher matcher(gitIgnoreDir / "**" / pattern / "**");
 				if (bNegate) globMatcherList.forceIncludeList.push_back(matcher);
 				else globMatcherList.ignoreList.push_back(matcher);
 			}
@@ -514,7 +514,12 @@ namespace main_sync
 		static GlobMatcherList makeMatcherList(const SavedConfig& savedConfig)
 		{
 			GlobMatcherList matchers;
-			for (const auto& pathToIgnore : savedConfig.pathToIgnoreList) matchers.ignoreList.emplace_back(pathToIgnore);
+			for (const auto& folder : savedConfig.folderToSyncList)
+			{
+				matchers.ignoreList.emplace_back(std::filesystem::path(folder) / ".git");
+				for (const auto& pathToIgnore : savedConfig.pathToIgnoreList)
+					matchers.ignoreList.emplace_back(std::filesystem::path(folder) / pathToIgnore);
+			}
 			for (const auto& folder : savedConfig.folderToSyncList)
 			{
 				LOG_INFO("loading .gitignore", folder);
