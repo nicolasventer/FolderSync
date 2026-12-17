@@ -12,6 +12,7 @@
 #include <iostream>
 #include <lyra/lyra.hpp>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -239,11 +240,19 @@ bool configSavedConfig(const Config& config, SavedConfig& savedConfig, const std
 	if (!config.config.diffCommand.empty()) savedConfig.diffCommand = config.config.diffCommand;
 	if (savedConfig.diffCommand.empty()) savedConfig.diffCommand = DEFAULT_DIFF_COMMAND;
 
+	if (config.bGlobal)
+	{
+		std::set<std::string> normalizedFolders;
+		for (const auto& folder : savedConfig.folderToSyncList)
+			normalizedFolders.insert(fs::path(folder).lexically_normal().string());
+		savedConfig.folderToSyncList = std::move(normalizedFolders);
+	}
+
 	auto getFolder = [&](const std::string& pathStr) -> std::string
 	{
 		const auto path = fs::path(pathStr);
 		const auto pathFromInitialCwd = path.is_absolute() ? path : initialCwd / path;
-		return config.bGlobal ? fs::absolute(pathFromInitialCwd).string()
+		return config.bGlobal ? fs::absolute(pathFromInitialCwd).lexically_normal().string()
 							  : fs::relative(pathFromInitialCwd, fs::current_path()).string();
 	};
 	for (const auto& folderToAdd : config.config.folderToAddList) savedConfig.folderToSyncList.insert(getFolder(folderToAdd));
@@ -253,7 +262,8 @@ bool configSavedConfig(const Config& config, SavedConfig& savedConfig, const std
 	auto getPath = [&](const std::string& pathStr) -> std::string
 	{
 		const auto path = fs::path(pathStr);
-		const auto absolutePathFromInitialCwd = fs::absolute(path.is_absolute() ? path : initialCwd / path);
+		const auto absolutePathFromInitialCwd
+			= fs::absolute(path.is_absolute() ? path : initialCwd / path).lexically_normal();
 		for (const auto& folder : savedConfig.folderToSyncList)
 			if (utils::str::bStartWith(absolutePathFromInitialCwd.string(), folder))
 				return fs::relative(absolutePathFromInitialCwd, fs::path(folder)).string();

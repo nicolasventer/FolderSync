@@ -1,12 +1,16 @@
 #include "Config.hpp"
+#include "logger/logger.h"
 #include "main_pipeline.hpp"
 #include "sync/sync_pipeline.hpp"
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <lyra/lyra.hpp>
 
 int main(int argc, char* argv[])
 {
+	INIT_LOG_PATH_OFFSET();
+
 	int exitCode = EXIT_SUCCESS;
 	auto optConfig = parseConfig(argc, argv, exitCode);
 	if (!optConfig) return exitCode;

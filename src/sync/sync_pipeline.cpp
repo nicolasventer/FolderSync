@@ -3,6 +3,7 @@
 #include "GlobMatcher.hpp"
 #include "SavedConfig.hpp"
 #include "keyboard/Keyboard.hpp"
+#include "logger/logger.h"
 #include "main_pipeline.hpp"
 #include "utils/file.hpp"
 #include "utils/str.hpp"
@@ -105,7 +106,11 @@ namespace main_sync
 				if (!entry.is_regular_file()) continue;
 				if (bOnlyGitIgnore && entry.path().filename() != ".gitignore") continue;
 				if (isFileIgnored(entry.path(), globMatcherList)) continue;
-				if (!bOnlyGitIgnore && !utils::file::isTextFile(entry.path())) continue;
+				if (!bOnlyGitIgnore)
+				{
+					LOG_INFO("checking", entry.path().string());
+					if (!utils::file::isTextFile(entry.path())) continue;
+				}
 				fileSet.insert(fs::relative(entry.path(), folder).generic_string());
 			}
 		}
@@ -512,6 +517,7 @@ namespace main_sync
 			for (const auto& pathToIgnore : savedConfig.pathToIgnoreList) matchers.ignoreList.emplace_back(pathToIgnore);
 			for (const auto& folder : savedConfig.folderToSyncList)
 			{
+				LOG_INFO("loading .gitignore", folder);
 				std::set<std::string> gitIgnoreFileSet;
 				updateFileSet(folder, gitIgnoreFileSet, true, matchers);
 				for (const auto& relativePath : gitIgnoreFileSet)
@@ -524,11 +530,18 @@ namespace main_sync
 			const SavedConfig& savedConfig, const GlobMatcherList& matchers)
 		{
 			std::set<std::string> allFoldersFileSet;
-			for (const auto& folder : savedConfig.folderToSyncList) updateFileSet(folder, allFoldersFileSet, false, matchers);
+			for (const auto& folder : savedConfig.folderToSyncList)
+			{
+				const auto before = allFoldersFileSet.size();
+				LOG_INFO("scanning", folder);
+				updateFileSet(folder, allFoldersFileSet, false, matchers);
+				LOG_INFO("scanned", folder, "added", allFoldersFileSet.size() - before);
+			}
 
 			std::map<std::string, std::vector<FolderFile>> folderFileMap;
 			for (const auto& relativePath : allFoldersFileSet)
 				for (const auto& folder : savedConfig.folderToSyncList) updateFolderFileMap(folderFileMap, relativePath, folder);
+			LOG_INFO("collected", folderFileMap.size(), "paths");
 			return folderFileMap;
 		}
 	} // namespace detail
@@ -540,10 +553,19 @@ namespace main_sync
 		const std::string editor = savedConfig.editorCommand.empty() ? DEFAULT_EDITOR_COMMAND : savedConfig.editorCommand;
 		const std::string diffCommand = savedConfig.diffCommand.empty() ? DEFAULT_DIFF_COMMAND : savedConfig.diffCommand;
 
+		LOG_INFO("sync run",
+			savedConfig.folderToSyncList.size(),
+			"folders",
+			(runState.bInteractive ? "interactive" : "non-interactive"));
+
 		const auto matchers = detail::makeMatcherList(savedConfig);
 		const auto folderFileMap = detail::makeFolderFileMap(savedConfig, matchers);
+		std::size_t index = 0;
+		const auto total = folderFileMap.size();
 		for (const auto& [relativePath, folderFiles] : folderFileMap)
 		{
+			++index;
+			LOG_INFO("comparing", index, "/", total, relativePath);
 			detail::runFile(runState, config, savedConfig, editor, diffCommand, relativePath, folderFiles);
 			if (runState.bQuit) break;
 		}
