@@ -44,6 +44,8 @@ target_sources(FolderSync
   src/main.cpp
   src/main_pipeline.cpp
   src/sync/sync_pipeline.cpp
+  include/diff-match-patch/diff_match_patch.cc
+  src/utils/diff/diff.cpp
   src/utils/file.cpp
   src/utils/str.cpp
   src/utils/time.cpp
@@ -58,6 +60,9 @@ target_include_directories(FolderSync
 
 # Link executable to warning flags
 target_link_libraries(FolderSync PRIVATE project_warnings)
+
+# Vendored diff-match-patch is third-party code; keep project warnings off that file
+set_source_files_properties(include/diff-match-patch/diff_match_patch.cc PROPERTIES COMPILE_OPTIONS "-w")
 
 # -------------------------------
 # Project generator
