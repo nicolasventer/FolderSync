@@ -64,10 +64,12 @@ namespace main_sync
 				Continue,
 				Postpone,
 				Quit,
-				Yes,
-				No,
+				DoNothing,
 				Open,
-				Ignore
+				Ignore,
+				Create,
+				Delete,
+				FinishPath
 			};
 
 			enum class EStep : uint8_t
@@ -258,14 +260,17 @@ namespace main_sync
 			}
 		}
 
-		static EAction actionFromYesNoKey(char key)
+		static EAction actionFromCreateDeleteKey(char key)
 		{
 			switch (key)
 			{
-			case 'y': return EAction::Yes;
-			case 'n': return EAction::No;
+			case 'c': return EAction::Create;
+			case 'd': return EAction::Delete;
+			case 'n': return EAction::DoNothing;
+			case 'p': return EAction::Postpone;
 			case 'i': return EAction::Ignore;
-			default:  return EAction::No;
+			case 'q': return EAction::Quit;
+			default:  return EAction::DoNothing;
 			}
 		}
 
@@ -275,28 +280,43 @@ namespace main_sync
 			const std::filesystem::path& file,
 			const std::filesystem::path& latest)
 		{
-			const auto command = getDiffCommand(diffCommand, editor, file, latest);
+			const auto command = getDiffCommand(diffCommand, editor, latest, file);
 			std::cout << command << std::endl;
 			if (!runState.bInteractive) return EAction::Postpone;
 			runCommand(command);
-			return actionFromDiffKey(readKey("c: continue, p: post-pone, q: quit, i: ignore", "cpqi"));
+			for (;;)
+			{
+				const char key = readKey("c: continue, p: post-pone, o: open diff, i: ignore, q: quit", "cpoiq");
+				if (key == 'o')
+				{
+					runCommand(command);
+					continue;
+				}
+				return actionFromDiffKey(key);
+			}
 		}
 
-		static EAction handleDeletion(RunState& runState, const std::string& editor, const std::filesystem::path& remainingPath)
+		static EAction handleDeletion(RunState& runState,
+			const std::string& editor,
+			const std::filesystem::path& remainingPath,
+			const std::filesystem::path& latestPath,
+			const std::filesystem::path& dest)
 		{
 			namespace fs = std::filesystem;
 			std::cout << "delete " << remainingPath.string() << std::endl;
 			if (!runState.bInteractive) return EAction::Postpone;
 			for (;;)
 			{
-				const char key = readKey("y: yes, n: no, o: open, i: ignore", "ynoi");
+				const char key
+					= readKey("d: delete, c: create, n: do nothing, p: post-pone, o: open file, i: ignore, q: quit", "dcnpioq");
 				if (key == 'o')
 				{
 					openFile(editor, remainingPath);
 					continue;
 				}
-				const auto action = actionFromYesNoKey(key);
-				if (action == EAction::Yes) fs::remove(remainingPath);
+				const auto action = actionFromCreateDeleteKey(key);
+				if (action == EAction::Delete) fs::remove(remainingPath);
+				else if (action == EAction::Create) copyFileTo(latestPath, dest);
 				return action;
 			}
 		}
@@ -308,15 +328,16 @@ namespace main_sync
 			if (!runState.bInteractive) return EAction::Postpone;
 			for (;;)
 			{
-				const char key = readKey("y: yes, n: no, o: open, i: ignore", "ynoi");
+				const char key
+					= readKey("c: create, d: delete, n: do nothing, p: post-pone, o: open file, i: ignore, q: quit", "cdnpioq");
 				if (key == 'o')
 				{
 					openFile(editor, source);
 					continue;
 				}
-				const auto action = actionFromYesNoKey(key);
-				if (action == EAction::Yes) copyFileTo(source, dest);
-				if (action == EAction::No) touchRefusedCreate(dest);
+				const auto action = actionFromCreateDeleteKey(key);
+				if (action == EAction::Create) copyFileTo(source, dest);
+				else if (action == EAction::DoNothing) touchRefusedCreate(dest);
 				return action;
 			}
 		}
@@ -372,10 +393,12 @@ namespace main_sync
 			switch (action)
 			{
 			case EAction::Continue:
-			case EAction::Yes:
-			case EAction::No:
-			case EAction::Open:		return EStep::Continue;
-			case EAction::Postpone: bPostpone = true; return EStep::Continue;
+			case EAction::DoNothing:
+			case EAction::Open:
+			case EAction::Create:
+			case EAction::Delete:
+			case EAction::FinishPath: return EStep::Continue;
+			case EAction::Postpone:	  bPostpone = true; return EStep::Continue;
 			case EAction::Ignore:
 				ignorePath(config, savedConfig, relativePath);
 				++runState.syncCountTrack.syncChecked;
@@ -400,10 +423,23 @@ namespace main_sync
 			return handleDiff(runState, editor, diffCommand, path, latest.path);
 		}
 
+		static bool bExistingCopyRemoved(const std::string& relativePath, const std::vector<FolderFile>& folderFiles)
+		{
+			namespace fs = std::filesystem;
+			for (const auto& copy : folderFiles)
+			{
+				if (!copy.epochMs) continue;
+				if (!fs::is_regular_file(fs::path(copy.folder) / relativePath)) return true;
+			}
+			return false;
+		}
+
 		static EAction askDeletes(RunState& runState,
 			const std::string& editor,
 			const std::string& relativePath,
 			const std::vector<FolderFile>& folderFiles,
+			const LatestCopy& latest,
+			const std::filesystem::path& dest,
 			std::set<std::string>& askedFolders)
 		{
 			namespace fs = std::filesystem;
@@ -413,8 +449,8 @@ namespace main_sync
 				if (!copy.epochMs || !askedFolders.insert(copy.folder).second) continue;
 				const auto path = fs::path(copy.folder) / relativePath;
 				if (!fs::is_regular_file(path)) continue;
-				const auto action = handleDeletion(runState, editor, path);
-				if (action == EAction::Quit || action == EAction::Ignore) return action;
+				const auto action = handleDeletion(runState, editor, path, latest.path, dest);
+				if (action == EAction::Quit || action == EAction::Ignore || action == EAction::Create) return action;
 				if (action == EAction::Postpone) bPostpone = true;
 			}
 			return bPostpone ? EAction::Postpone : EAction::Continue;
@@ -441,10 +477,19 @@ namespace main_sync
 			if (!latest.bFound) return EAction::Continue;
 			const auto dest = fs::path(folderFile.folder) / relativePath;
 			if (bDirectoryNewer(dest, latest.epochMs))
-				return askDeletes(runState, editor, relativePath, folderFiles, askedFolders);
+			{
+				const auto action = askDeletes(runState, editor, relativePath, folderFiles, latest, dest, askedFolders);
+				if (action == EAction::Create) return EAction::Continue;
+				return action;
+			}
 			const auto action = handleCreation(runState, editor, latest.path, dest);
-			if (action == EAction::No) refusedDests.push_back(dest);
-			return action;
+			if (action == EAction::DoNothing) refusedDests.push_back(dest);
+			if (action != EAction::Delete) return action;
+			const auto deleteAction = askDeletes(runState, editor, relativePath, folderFiles, latest, dest, askedFolders);
+			if (deleteAction == EAction::Quit || deleteAction == EAction::Ignore || deleteAction == EAction::Postpone
+				|| deleteAction == EAction::Create)
+				return deleteAction == EAction::Create ? EAction::Continue : deleteAction;
+			return bExistingCopyRemoved(relativePath, folderFiles) ? EAction::FinishPath : EAction::Continue;
 		}
 
 		static uint64_t syncTimeAfterTouch(const std::vector<std::filesystem::path>& refusedDests)
@@ -486,6 +531,7 @@ namespace main_sync
 
 			const auto latest = findLatest(relativePath, folderFiles);
 			bool bPostpone = false;
+			bool bFinishPath = false;
 			std::set<std::string> askedFolders;
 			std::vector<std::filesystem::path> refusedDests;
 			for (const auto& folderFile : folderFiles)
@@ -495,8 +541,10 @@ namespace main_sync
 						? processExisting(runState, editor, diffCommand, relativePath, folderFile, latest)
 						: processMissing(
 							  runState, editor, relativePath, folderFile, folderFiles, latest, askedFolders, refusedDests);
+				if (action == EAction::FinishPath) bFinishPath = true;
 				const auto step = consumeAction(action, runState, config, savedConfig, relativePath, bPostpone);
 				if (step != EStep::Continue) return;
+				if (bFinishPath) break;
 			}
 
 			if (!runState.bInteractive || bPostpone)
