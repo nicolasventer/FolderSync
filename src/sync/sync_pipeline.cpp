@@ -5,6 +5,7 @@
 #include "keyboard/Keyboard.hpp"
 #include "logger/logger.h"
 #include "main_pipeline.hpp"
+#include "utils/diff/diff.hpp"
 #include "utils/file.hpp"
 #include "utils/str.hpp"
 #include "utils/time.hpp"
@@ -597,6 +598,84 @@ namespace main_sync
 			LOG_INFO("collected", projectFileMap.size(), "paths");
 			return projectFileMap;
 		}
+
+		static std::string normalizeProjectPath(
+			const Config& config, const std::string& pathStr, const std::filesystem::path& initialCwd)
+		{
+			namespace fs = std::filesystem;
+			const auto path = fs::path(pathStr);
+			const auto pathFromInitialCwd = path.is_absolute() ? path : initialCwd / path;
+			return config.bGlobal ? fs::absolute(pathFromInitialCwd).lexically_normal().string()
+								  : fs::relative(pathFromInitialCwd, fs::current_path()).string();
+		}
+
+		static bool bPresentInEveryProject(const std::vector<ProjectFile>& projectFiles)
+		{
+			for (const auto& projectFile : projectFiles)
+				if (!projectFile.epochMs) return false;
+			return !projectFiles.empty();
+		}
+
+		static bool bSameContentInEveryProject(const std::string& relativePath, const std::vector<ProjectFile>& projectFiles)
+		{
+			namespace fs = std::filesystem;
+			std::optional<fs::path> firstPath;
+			for (const auto& projectFile : projectFiles)
+			{
+				const auto path = fs::path(projectFile.project) / relativePath;
+				if (!firstPath)
+				{
+					firstPath = path;
+					continue;
+				}
+				if (!utils::file::contentsEqual(*firstPath, path)) return false;
+			}
+			return firstPath.has_value();
+		}
+
+		static bool writeTextFile(const std::filesystem::path& dest, const std::string& content)
+		{
+			namespace fs = std::filesystem;
+			if (dest.has_parent_path()) fs::create_directories(dest.parent_path());
+			std::ofstream file(dest, std::ios::binary);
+			if (!file) return false;
+			file.write(content.data(), static_cast<std::streamsize>(content.size()));
+			return static_cast<bool>(file);
+		}
+
+		static bool readProjectContents(const std::string& relativePath,
+			const std::vector<ProjectFile>& projectFiles,
+			std::vector<std::string>& contents)
+		{
+			namespace fs = std::filesystem;
+			contents.clear();
+			contents.reserve(projectFiles.size());
+			for (const auto& projectFile : projectFiles)
+			{
+				std::string content;
+				if (!utils::file::tryReadFile(fs::path(projectFile.project) / relativePath, content)) return false;
+				contents.push_back(std::move(content));
+			}
+			return true;
+		}
+
+		static void stampCreatedFile(SavedConfig& savedConfig,
+			const std::string& relativePath,
+			const std::string& destProject,
+			const std::vector<ProjectFile>& projectFiles,
+			const LatestCopy& latest)
+		{
+			namespace fs = std::filesystem;
+			const auto destPath = fs::path(destProject) / relativePath;
+			fs::last_write_time(destPath, fs::last_write_time(latest.path));
+			const auto destMs = utils::time::toEpochMs(fs::last_write_time(destPath));
+			uint64_t syncTime = utils::time::nowEpochMs();
+			if (syncTime <= destMs) syncTime = destMs + 1;
+			for (const auto& projectFile : projectFiles)
+				if (projectFile.epochMs && syncTime <= *projectFile.epochMs) syncTime = *projectFile.epochMs + 1;
+			savedConfig.setSyncTime(relativePath, destProject, syncTime);
+			for (const auto& projectFile : projectFiles) savedConfig.setSyncTime(relativePath, projectFile.project, syncTime);
+		}
 	} // namespace detail
 
 	void run(const Config& config, SavedConfig& savedConfig)
@@ -632,10 +711,87 @@ namespace main_sync
 		(void)savedConfig;
 	}
 
-	void confirm(const Config& config, SavedConfig& savedConfig)
+	bool create(const Config& config, SavedConfig& savedConfig, const std::filesystem::path& initialCwd)
 	{
-		// TODO: implement main_sync::confirm
-		(void)config;
-		(void)savedConfig;
+		namespace fs = std::filesystem;
+
+		if (savedConfig.projectToSyncList.empty())
+		{
+			std::cerr << "Error: no synced projects to create from" << std::endl;
+			return false;
+		}
+		if (config.sync.create.projectPath.empty())
+		{
+			std::cerr << "Error: sync create requires a path" << std::endl;
+			return false;
+		}
+
+		const auto destProject = detail::normalizeProjectPath(config, config.sync.create.projectPath, initialCwd);
+		if (savedConfig.projectToSyncList.contains(destProject))
+		{
+			std::cerr << "Error: project already in the sync list: " << destProject << std::endl;
+			return false;
+		}
+
+		const fs::path destRoot = destProject;
+		if (fs::exists(destRoot) && !fs::is_directory(destRoot))
+		{
+			std::cerr << "Error: create path is not a directory: " << destRoot.string() << std::endl;
+			return false;
+		}
+		fs::create_directories(destRoot);
+
+		LOG_INFO("sync create", destProject, "from", savedConfig.projectToSyncList.size(), "projects");
+
+		const auto matchers = detail::makeMatcherList(savedConfig);
+		const auto projectFileMap = detail::makeProjectFileMap(savedConfig, matchers);
+
+		uint64_t copied = 0;
+		uint64_t combined = 0;
+		uint64_t skipped = 0;
+		for (const auto& [relativePath, projectFiles] : projectFileMap)
+		{
+			if (!detail::bPresentInEveryProject(projectFiles))
+			{
+				++skipped;
+				continue;
+			}
+
+			const auto destPath = destRoot / relativePath;
+			if (detail::bSameContentInEveryProject(relativePath, projectFiles))
+			{
+				detail::copyFileTo(fs::path(projectFiles.front().project) / relativePath, destPath);
+				++copied;
+			}
+			else
+			{
+				std::vector<std::string> contents;
+				if (!detail::readProjectContents(relativePath, projectFiles, contents))
+				{
+					std::cerr << "Failed to read copies of " << relativePath << std::endl;
+					return false;
+				}
+				if (!detail::writeTextFile(destPath, utils::diff::combineCommon(contents)))
+				{
+					std::cerr << "Failed to write " << destPath.string() << std::endl;
+					return false;
+				}
+				++combined;
+			}
+
+			const auto latest = detail::findLatest(relativePath, projectFiles);
+			if (!latest.bFound || !fs::is_regular_file(destPath))
+			{
+				std::cerr << "Failed to create " << destPath.string() << std::endl;
+				return false;
+			}
+			detail::stampCreatedFile(savedConfig, relativePath, destProject, projectFiles, latest);
+		}
+
+		savedConfig.projectToSyncList.insert(destProject);
+		writeSavedConfig(config, savedConfig, true);
+		std::cout << "created " << destProject << ": copied " << copied << ", combined " << combined << ", skipped " << skipped
+				  << std::endl;
+		return true;
 	}
 } // namespace main_sync

@@ -36,7 +36,7 @@ enum class ESyncCommand : uint8_t
 {
 	Run,
 	Status,
-	Confirm,
+	Create,
 };
 
 struct SyncRunConfig
@@ -50,9 +50,10 @@ struct SyncStatusConfig
 	bool bShowHelp = false;
 };
 
-struct SyncConfirmConfig
+struct SyncCreateConfig
 {
 	bool bShowHelp = false;
+	std::string projectPath;
 };
 
 struct SyncConfig
@@ -61,7 +62,7 @@ struct SyncConfig
 	ESyncCommand command = ESyncCommand::Run;
 	SyncRunConfig run;
 	SyncStatusConfig status;
-	SyncConfirmConfig confirm;
+	SyncCreateConfig create;
 };
 
 struct Config

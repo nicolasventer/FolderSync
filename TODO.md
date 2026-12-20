@@ -20,8 +20,9 @@ Checklist for the target interface in [README.md](README.md).
 - [x] Per-file, per-project last sync time in the config
 - [x] Honor `.gitignore`
 - [x] Skip paths added with `--ignore`
-- [x] `sync run`, `sync status`, and `sync confirm` are accepted on the command line
+- [x] `sync run`, `sync status`, and `sync create` are accepted on the command line
 - [x] `sync run` collects the files to sync
+- [x] `sync create {path}` creates a project from the synced projects. See [Sync create](#sync-create).
 
 ## To implement
 
@@ -29,7 +30,7 @@ Checklist for the target interface in [README.md](README.md).
 - [x] Interactive keys: `c` continue, `q` quit, `p` postpone. See [Sync run](#sync-run).
 - [x] Save the last sync time when `c` is pressed. See [Sync run](#sync-run).
 - [x] `run --non-interactive`: print each diff, delete, or create when it is found. See [Sync run](#sync-run).
-- [ ] `status`: list every file not yet synced, or not yet confirmed synced
+- [ ] `status`: list every file not yet synced
 
 ## Sync run
 
@@ -100,3 +101,21 @@ At the end, including after `q`, print `sync checked`, `newly synced`, and `not 
 - not synced: finished with `p`, or printed in non-interactive mode and not already covered by `lastSyncTime`
 
 A path skipped because every project's sync time is already newer is sync checked, and it is not newly synced.
+
+## Sync create
+
+`sync create {path}` builds a new project from the current `projectToSyncList`. The path is resolved from the directory where the command started. A local config stores it relative to the config file's directory. A global config stores the absolute path. The command fails when `projectToSyncList` is empty, or when the resolved path is already in that list.
+
+The scan uses the same collected text files, `.gitignore` rules, and `pathToIgnoreList` as sync run. The new folder is not part of that scan.
+
+```text
+for each collected relative path
+  missing in at least one synced project --> skip
+  present in every synced project, same content --> copy
+  present in every synced project, contents differ --> write combineCommon
+  after a write, copy the latest source mtime onto the new file
+  set lastSyncTime for the new folder and every synced project, strictly after that mtime
+add the new folder to projectToSyncList and write the config
+```
+
+Skipped paths get no `lastSyncTime` on the new folder. A later `sync run` can still propose those missing files.

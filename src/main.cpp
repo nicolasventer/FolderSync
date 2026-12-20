@@ -3,7 +3,6 @@
 #include "main_pipeline.hpp"
 #include "sync/sync_pipeline.hpp"
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <lyra/lyra.hpp>
 
@@ -40,7 +39,10 @@ int main(int argc, char* argv[])
 	{
 		if (config.sync.command == ESyncCommand::Run) main_sync::run(config, savedConfig);
 		else if (config.sync.command == ESyncCommand::Status) main_sync::status(config, savedConfig);
-		else if (config.sync.command == ESyncCommand::Confirm) main_sync::confirm(config, savedConfig);
+		else if (config.sync.command == ESyncCommand::Create)
+		{
+			if (!main_sync::create(config, savedConfig, initialCwd)) return EXIT_FAILURE;
+		}
 		return EXIT_SUCCESS;
 	}
 

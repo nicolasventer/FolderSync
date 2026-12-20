@@ -2,6 +2,7 @@
 
 #include "Config.hpp"
 #include "SavedConfig.hpp"
+#include <filesystem>
 
 namespace main_sync
 {
@@ -9,5 +10,5 @@ namespace main_sync
 
 	void status(const Config& config, const SavedConfig& savedConfig);
 
-	void confirm(const Config& config, SavedConfig& savedConfig);
+	bool create(const Config& config, SavedConfig& savedConfig, const std::filesystem::path& initialCwd);
 } // namespace main_sync

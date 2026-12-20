@@ -52,6 +52,7 @@ folder_sync --local config --add my_project
 folder_sync --local config --edit
 folder_sync --local sync status
 folder_sync --global sync run
+folder_sync --local sync create my_new_project
 ```
 
 ### `config`
@@ -71,9 +72,13 @@ folder_sync --global sync run
 ```text
 run                     sync the projects
     --non-interactive   print every diff command, without prompts
-status                  list files not yet synced, or not yet confirmed
-confirm                 mark auto, partial, and manual files as synced
+status                  list files not yet synced
+create {path}           create a project from the synced projects
 ```
+
+`sync create {path}` reads `{path}` from the directory where you started the command, with the same local and global storage rules as `config --add`. It fails when `projectToSyncList` is empty, or when the path is already in that list. It creates the folder, writes files, then adds the folder to `projectToSyncList`.
+
+Only collected text files are considered, with the same `.gitignore` and `--ignore` rules as `sync run`. A file missing from at least one synced project is not created. A file present in every synced project is copied when every copy has the same content, otherwise it is written with `combineCommon`. A later `sync run` can still propose the skipped files.
 
 Interactive sync waits for a key:
 

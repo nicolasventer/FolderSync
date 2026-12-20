@@ -82,16 +82,18 @@ std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode)
 		| lyra::opt(config.sync.run.bNonInteractive)["-n"]["--non-interactive"]("print every diff command, without prompts");
 
 	auto syncStatusCommand = lyra::command("status", [&](const lyra::group&) { config.sync.command = ESyncCommand::Status; })(
-								 "list files not yet synced, or not yet confirmed")
+								 "list files not yet synced")
 						   | lyra::help(config.sync.status.bShowHelp);
 
-	auto syncConfirmCommand = lyra::command("confirm", [&](const lyra::group&) { config.sync.command = ESyncCommand::Confirm; })(
-								  "mark auto, partial, and manual files as synced")
-							| lyra::help(config.sync.confirm.bShowHelp);
+	auto syncCreateCommand = lyra::command("create", [&](const lyra::group&) { config.sync.command = ESyncCommand::Create; })(
+								 "create a project from the synced projects")
+						   | lyra::help(config.sync.create.bShowHelp)
+						   | lyra::arg(config.sync.create.projectPath, "path")
+								 .required()("folder to create from the synced projects");
 
 	syncSubcommands |= syncRunCommand;
 	syncSubcommands |= syncStatusCommand;
-	syncSubcommands |= syncConfirmCommand;
+	syncSubcommands |= syncCreateCommand;
 
 	auto syncCommand
 		= lyra::command("sync", [&](const lyra::group&) { config.command = ECommandType::Sync; })("sync the projects")
@@ -137,9 +139,9 @@ std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode)
 		outExitCode = EXIT_SUCCESS;
 		return std::nullopt;
 	}
-	if (config.sync.confirm.bShowHelp)
+	if (config.sync.create.bShowHelp)
 	{
-		std::cout << syncConfirmCommand;
+		std::cout << syncCreateCommand;
 		outExitCode = EXIT_SUCCESS;
 		return std::nullopt;
 	}
