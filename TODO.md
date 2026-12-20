@@ -1,6 +1,6 @@
 # TODO
 
-Checklist for the target interface in [README.md](README.md).
+Remaining work for FolderSync. The current interface is in [README.md](README.md).
 
 ## Implemented
 

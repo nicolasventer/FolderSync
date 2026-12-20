@@ -1,25 +1,15 @@
 # FolderSync
 
-`FolderSync` compares a project to a saved snapshot and copies or reviews each file according to its sync mode. The interface below is the target design. What is not built yet is tracked in [`TODO.md`](TODO.md).
-
-## Sync modes
-
-Each file has one mode, stored in the JSON config:
-
-- `auto`: full copy
-- `partial`: partial copy on already synced files; manual if the synced part changed
-- `manual`: always a manual copy
-
-Ignored files are not stored in the JSON config.
+`FolderSync` keeps text files aligned across a list of project folders. It compares the copies of each relative path, opens diffs, and can copy, delete, or create files. Config is stored in `.folder_sync_config.json`. `sync status` is not implemented yet; see [`TODO.md`](TODO.md).
 
 ## Config
 
-Config is JSON.
+Config is JSON. The saved fields are `editorCommand`, `diffCommand`, `projectToSyncList`, `pathToIgnoreList`, and `lastSyncTimeMap`. `lastSyncTimeMap` stores one Unix-epoch millisecond time per relative path and project.
 
 - `.folder_sync_config.json` in the current working directory (local)
 - `.folder_sync_config.json` in the home directory (global)
 
-`--local` forces the local file, even when a global file exists. `--cwd {path}` sets the directory of the local config file. `--global` forces the global file. `--cwd` cannot be combined with `--global`. If neither `--local` nor `--global` is set, use the local file when it exists, otherwise the global file when it exists, otherwise create and save the local file.
+`--local` forces the local file, even when a global file exists. `--cwd {path}` sets the directory of the local config file. `--global` forces the global file. `--cwd` cannot be combined with `--global`. If neither `--local` nor `--global` is set, use the local file when it exists, otherwise the global file when it exists, otherwise the local file.
 
 `--add` and `--remove` read a relative path from the directory where you started the command. Started in `repo/app`:
 
@@ -41,64 +31,117 @@ folder_sync --global config --ignore my_project/skip_me
 
 The home config stores `skip_me`. A local config stores that project as a relative path, such as `../app/my_project`. That relative path is not a prefix of the absolute ignore path, so the same `--ignore` fails.
 
-An editor or diff command on the command line replaces the saved command. An empty saved command is set to `code` or `$editor --diff $1 $2`.
+An editor or diff command on the command line replaces the saved command. An empty saved command is set to `code` or `$editor --diff $1 $2`. The saved diff command expands `$editor`, `$1` and `$file`, and `$2` and `$otherFile`. Substituted paths are double-quoted.
 
-Paths listed in `.gitignore` are skipped, along with paths added with `--ignore`.
+Paths listed in `.gitignore` are skipped, along with paths added with `--ignore`. Each project's `.git` directory is skipped as well. Only regular text files are collected; a file with a NUL byte is skipped.
 
 ## Usage
 
 ```bash
 folder_sync --local config --add my_project
-folder_sync --local config --edit
-folder_sync --local sync status
+folder_sync --local edit
 folder_sync --global sync run
 folder_sync --local sync create my_new_project
 ```
 
+### `edit`
+
+```text
+--command {editor}      editor used to open the config file (default: code)
+--diff {command}        diff command
+```
+
+`edit` opens `.folder_sync_config.json`. If the file does not exist, it is created first.
+
 ### `config`
 
 ```text
---edit                  open the config file in the editor
---editor-command        editor to use (default: code)
---diff-command          diff command (default: $editor --diff $1 $2)
+--command {editor}      replace the saved editor command (default: code)
+--diff {command}        replace the saved diff command (default: $editor --diff $1 $2)
 --add {project}         add a project to sync
 --remove {project}      remove a project from the sync list
 --ignore {path}         ignore a path inside a synced project; stored relative to that project
 --track {path}          stop ignoring a path inside a synced project
 ```
 
+`--add`, `--remove`, `--ignore`, and `--track` can be repeated, and each value can be a comma-separated list.
+
 ### `sync`
 
 ```text
 run                     sync the projects
-    --non-interactive   print every diff command, without prompts
+    --non-interactive   print every diff, delete, or create, without prompts
 status                  list files not yet synced
 create {path}           create a project from the synced projects
 ```
 
-`sync create {path}` reads `{path}` from the directory where you started the command, with the same local and global storage rules as `config --add`. It fails when `projectToSyncList` is empty, or when the path is already in that list. It creates the folder, writes files, then adds the folder to `projectToSyncList`.
+`sync status` is accepted on the command line and currently does nothing.
 
-Only collected text files are considered, with the same `.gitignore` and `--ignore` rules as `sync run`. A file missing from at least one synced project is not created. A file present in every synced project is copied when every copy has the same content, otherwise it is written with `combineCommon`. A later `sync run` can still propose the skipped files.
+## Sync run
 
-Interactive sync waits for a key:
+`sync run` walks every collected relative path once. The latest copy is the existing file with the greatest modification time. A tie keeps the first project in `projectToSyncList` order.
 
-- `c`: continue, and save the last sync time at that moment
-- `q`: quit
-- `p`: postpone
+A project is skipped for a path when its stored `lastSyncTime` is newer than every existing copy and newer than the containing directory of every missing copy. Skipping a project requires a stored sync time.
 
-For a project `my_project`, the diff opens the last snapshot against the working file:
+For each remaining project:
+
+- An existing copy that is older than the latest copy, and whose bytes differ, opens a diff.
+- A missing copy whose containing directory is newer than the latest copy is treated as a deletion: each existing copy is proposed for delete.
+- A missing copy otherwise is treated as a creation: the latest file is proposed for copy into that project.
+
+`sync run` passes the latest copy as `$1` / `$file` and the older copy as `$2` / `$otherFile`. For projects `left` and `right`, with `left/file.cpp` newer:
 
 ```text
-code --diff tmp/folder_sync/my_project/my_sub_folder/file.target my_sub_folder/file.cpp
+code --diff "left/file.cpp" "right/file.cpp"
 ```
+
+Interactive sync prints each diff, create, or delete. A diff is opened, then a key is requested. Create and delete wait for a key without opening a file first.
+
+Diff:
+
+```text
+c: continue, p: post-pone, o: open diff, i: ignore, q: quit
+```
+
+Create:
+
+```text
+c: create, d: delete, n: do nothing, p: post-pone, o: open file, i: ignore, q: quit
+```
+
+Delete:
+
+```text
+d: delete, c: create, n: do nothing, p: post-pone, o: open file, i: ignore, q: quit
+```
+
+- `c` on a diff accepts it. `c` on create copies the latest file. `c` on delete copies the latest file into the missing project that raised the delete proposal.
+- `d` on delete removes that existing copy. `d` on create switches to the delete proposal.
+- `n` on delete does nothing. `n` on create writes an empty file at the destination and deletes it, so the parent directory's modification time changes.
+- `p` leaves this project's `lastSyncTime` unchanged. The other projects for this path are still visited.
+- `o` runs the same diff again, or opens the file already on disk, then shows the same prompt.
+- `i` inserts the relative path into `pathToIgnoreList` and writes the config immediately. The rest of this path is skipped.
+- `q` stops the run. The log is still printed.
+
+When a project finishes with no `p` or `i`, its sync time is written and the config is saved.
+
+`--non-interactive` prints each diff command, `delete <path>`, or `create <source> -> <dest>` when it is found. Files stay unchanged, and no key is requested.
+
+At the end, including after `q`, FolderSync prints `sync checked`, `newly synced`, and `not synced`.
+
+## Sync create
+
+`sync create {path}` reads `{path}` from the directory where you started the command, with the same local and global storage rules as `config --add`. It fails when `projectToSyncList` is empty, or when the path is already in that list. It creates the folder, writes files, then adds the folder to `projectToSyncList`.
+
+Only collected text files are considered, with the same `.gitignore` and `--ignore` rules as `sync run`. A file missing from at least one synced project is not created. A file present in every synced project is copied when every copy has the same content, otherwise it is written with `combineCommon`. See [`src/utils/diff/README.md`](src/utils/diff/README.md) for that merge. After a write, the latest source modification time is copied onto the new file, and `lastSyncTime` is set for the new folder and every synced project. A later `sync run` can still propose the skipped files.
 
 ## Build
 
 ### Clone the repository:
 
 ```bash
-git clone https://github.com/<your-user>/<your-repo>.git
-cd <your-repo>
+git clone https://github.com/nicolasventer/FolderSync.git
+cd FolderSync
 ```
 
 ### Linux
@@ -118,7 +161,7 @@ _Change `.bat` to `.sh` for Linux._
 ./build.bat
 ```
 
-The binary is `build/folder_sync` (`build\folder_sync.exe` on Windows).
+The binary is `build/folder_sync` (`build\folder_sync.exe` on Windows). `build.bat` and `build.sh` also copy it to the repository root.
 
 ## License
 
