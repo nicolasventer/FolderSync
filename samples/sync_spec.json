@@ -26,7 +26,7 @@
   "savedConfig": {
     "editorCommand": "code",
     "diffCommand": "$editor --diff $1 $2",
-    "folderToSyncList": ["left", "right"],
+    "projectToSyncList": ["left", "right"],
     "pathToIgnoreList": ["**/skip_me.txt"],
     "lastSyncTimeMap": {
       "fresh.txt": 4102444800000

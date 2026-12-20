@@ -33,9 +33,9 @@ namespace main_sync
 				std::vector<GlobMatcher> forceIncludeList;
 			};
 
-			struct FolderFile
+			struct ProjectFile
 			{
-				std::string folder;
+				std::string project;
 				std::optional<uint64_t> epochMs;
 			};
 
@@ -96,14 +96,14 @@ namespace main_sync
 			return false;
 		}
 
-		static void updateFileSet(const std::filesystem::path& folder,
+		static void updateFileSet(const std::filesystem::path& project,
 			std::set<std::string>& fileSet,
 			bool bOnlyGitIgnore,
 			const GlobMatcherList& globMatcherList)
 		{
 			namespace fs = std::filesystem;
-			if (!fs::is_directory(folder)) return;
-			for (const auto& entry : fs::recursive_directory_iterator(folder))
+			if (!fs::is_directory(project)) return;
+			for (const auto& entry : fs::recursive_directory_iterator(project))
 			{
 				if (!entry.is_regular_file()) continue;
 				if (bOnlyGitIgnore && entry.path().filename() != ".gitignore") continue;
@@ -113,7 +113,7 @@ namespace main_sync
 					LOG_INFO("checking", entry.path().string());
 					if (!utils::file::isTextFile(entry.path())) continue;
 				}
-				fileSet.insert(fs::relative(entry.path(), folder).generic_string());
+				fileSet.insert(fs::relative(entry.path(), project).generic_string());
 			}
 		}
 
@@ -141,15 +141,15 @@ namespace main_sync
 			}
 		}
 
-		static void updateFolderFileMap(std::map<std::string, std::vector<FolderFile>>& folderFileMap,
+		static void updateProjectFileMap(std::map<std::string, std::vector<ProjectFile>>& projectFileMap,
 			const std::string& relativePath,
-			const std::string& folder)
+			const std::string& project)
 		{
 			namespace fs = std::filesystem;
-			const fs::path path = fs::path(folder) / relativePath;
+			const fs::path path = fs::path(project) / relativePath;
 			std::optional<uint64_t> epochMs;
 			if (fs::is_regular_file(path)) epochMs = utils::time::toEpochMs(fs::last_write_time(path));
-			folderFileMap[relativePath].push_back(FolderFile{.folder = folder, .epochMs = epochMs});
+			projectFileMap[relativePath].push_back(ProjectFile{.project = project, .epochMs = epochMs});
 		}
 
 		static std::filesystem::path findContainingDir(const std::filesystem::path& path)
@@ -349,36 +349,36 @@ namespace main_sync
 		}
 
 		static bool bSyncTimeNewer(
-			const SavedConfig& savedConfig, const std::string& relativePath, const std::vector<FolderFile>& folderFiles)
+			const SavedConfig& savedConfig, const std::string& relativePath, const std::vector<ProjectFile>& projectFiles)
 		{
 			namespace fs = std::filesystem;
 			const auto syncTime = savedConfig.findSyncTime(relativePath);
 			if (!syncTime) return false;
-			for (const auto& folderFile : folderFiles)
+			for (const auto& projectFile : projectFiles)
 			{
-				if (folderFile.epochMs)
+				if (projectFile.epochMs)
 				{
-					if (!(*syncTime > *folderFile.epochMs)) return false;
+					if (!(*syncTime > *projectFile.epochMs)) return false;
 					continue;
 				}
-				const auto dir = findContainingDir(fs::path(folderFile.folder) / relativePath);
+				const auto dir = findContainingDir(fs::path(projectFile.project) / relativePath);
 				if (dir.empty() || !fs::exists(dir)) return false;
 				if (!(*syncTime > utils::time::toEpochMs(fs::last_write_time(dir)))) return false;
 			}
 			return true;
 		}
 
-		static LatestCopy findLatest(const std::string& relativePath, const std::vector<FolderFile>& folderFiles)
+		static LatestCopy findLatest(const std::string& relativePath, const std::vector<ProjectFile>& projectFiles)
 		{
 			namespace fs = std::filesystem;
 			LatestCopy latest;
-			for (const auto& folderFile : folderFiles)
+			for (const auto& projectFile : projectFiles)
 			{
-				if (!folderFile.epochMs) continue;
-				if (latest.bFound && !(*folderFile.epochMs > latest.epochMs)) continue;
+				if (!projectFile.epochMs) continue;
+				if (latest.bFound && !(*projectFile.epochMs > latest.epochMs)) continue;
 				latest.bFound = true;
-				latest.epochMs = *folderFile.epochMs;
-				latest.path = fs::path(folderFile.folder) / relativePath;
+				latest.epochMs = *projectFile.epochMs;
+				latest.path = fs::path(projectFile.project) / relativePath;
 			}
 			return latest;
 		}
@@ -413,23 +413,23 @@ namespace main_sync
 			const std::string& editor,
 			const std::string& diffCommand,
 			const std::string& relativePath,
-			const FolderFile& folderFile,
+			const ProjectFile& projectFile,
 			const LatestCopy& latest)
 		{
 			namespace fs = std::filesystem;
-			if (!folderFile.epochMs || !latest.bFound || !(*folderFile.epochMs < latest.epochMs)) return EAction::Continue;
-			const auto path = fs::path(folderFile.folder) / relativePath;
+			if (!projectFile.epochMs || !latest.bFound || !(*projectFile.epochMs < latest.epochMs)) return EAction::Continue;
+			const auto path = fs::path(projectFile.project) / relativePath;
 			if (!fs::is_regular_file(path) || utils::file::contentsEqual(path, latest.path)) return EAction::Continue;
 			return handleDiff(runState, editor, diffCommand, path, latest.path);
 		}
 
-		static bool bExistingCopyRemoved(const std::string& relativePath, const std::vector<FolderFile>& folderFiles)
+		static bool bExistingCopyRemoved(const std::string& relativePath, const std::vector<ProjectFile>& projectFiles)
 		{
 			namespace fs = std::filesystem;
-			for (const auto& copy : folderFiles)
+			for (const auto& copy : projectFiles)
 			{
 				if (!copy.epochMs) continue;
-				if (!fs::is_regular_file(fs::path(copy.folder) / relativePath)) return true;
+				if (!fs::is_regular_file(fs::path(copy.project) / relativePath)) return true;
 			}
 			return false;
 		}
@@ -437,17 +437,17 @@ namespace main_sync
 		static EAction askDeletes(RunState& runState,
 			const std::string& editor,
 			const std::string& relativePath,
-			const std::vector<FolderFile>& folderFiles,
+			const std::vector<ProjectFile>& projectFiles,
 			const LatestCopy& latest,
 			const std::filesystem::path& dest,
-			std::set<std::string>& askedFolders)
+			std::set<std::string>& askedProjects)
 		{
 			namespace fs = std::filesystem;
 			bool bPostpone = false;
-			for (const auto& copy : folderFiles)
+			for (const auto& copy : projectFiles)
 			{
-				if (!copy.epochMs || !askedFolders.insert(copy.folder).second) continue;
-				const auto path = fs::path(copy.folder) / relativePath;
+				if (!copy.epochMs || !askedProjects.insert(copy.project).second) continue;
+				const auto path = fs::path(copy.project) / relativePath;
 				if (!fs::is_regular_file(path)) continue;
 				const auto action = handleDeletion(runState, editor, path, latest.path, dest);
 				if (action == EAction::Quit || action == EAction::Ignore || action == EAction::Create) return action;
@@ -467,29 +467,29 @@ namespace main_sync
 		static EAction processMissing(RunState& runState,
 			const std::string& editor,
 			const std::string& relativePath,
-			const FolderFile& folderFile,
-			const std::vector<FolderFile>& folderFiles,
+			const ProjectFile& projectFile,
+			const std::vector<ProjectFile>& projectFiles,
 			const LatestCopy& latest,
-			std::set<std::string>& askedFolders,
+			std::set<std::string>& askedProjects,
 			std::vector<std::filesystem::path>& refusedDests)
 		{
 			namespace fs = std::filesystem;
 			if (!latest.bFound) return EAction::Continue;
-			const auto dest = fs::path(folderFile.folder) / relativePath;
+			const auto dest = fs::path(projectFile.project) / relativePath;
 			if (bDirectoryNewer(dest, latest.epochMs))
 			{
-				const auto action = askDeletes(runState, editor, relativePath, folderFiles, latest, dest, askedFolders);
+				const auto action = askDeletes(runState, editor, relativePath, projectFiles, latest, dest, askedProjects);
 				if (action == EAction::Create) return EAction::Continue;
 				return action;
 			}
 			const auto action = handleCreation(runState, editor, latest.path, dest);
 			if (action == EAction::DoNothing) refusedDests.push_back(dest);
 			if (action != EAction::Delete) return action;
-			const auto deleteAction = askDeletes(runState, editor, relativePath, folderFiles, latest, dest, askedFolders);
+			const auto deleteAction = askDeletes(runState, editor, relativePath, projectFiles, latest, dest, askedProjects);
 			if (deleteAction == EAction::Quit || deleteAction == EAction::Ignore || deleteAction == EAction::Postpone
 				|| deleteAction == EAction::Create)
 				return deleteAction == EAction::Create ? EAction::Continue : deleteAction;
-			return bExistingCopyRemoved(relativePath, folderFiles) ? EAction::FinishPath : EAction::Continue;
+			return bExistingCopyRemoved(relativePath, projectFiles) ? EAction::FinishPath : EAction::Continue;
 		}
 
 		static uint64_t syncTimeAfterTouch(const std::vector<std::filesystem::path>& refusedDests)
@@ -521,26 +521,26 @@ namespace main_sync
 			const std::string& editor,
 			const std::string& diffCommand,
 			const std::string& relativePath,
-			const std::vector<FolderFile>& folderFiles)
+			const std::vector<ProjectFile>& projectFiles)
 		{
-			if (bSyncTimeNewer(savedConfig, relativePath, folderFiles))
+			if (bSyncTimeNewer(savedConfig, relativePath, projectFiles))
 			{
 				++runState.syncCountTrack.syncChecked;
 				return;
 			}
 
-			const auto latest = findLatest(relativePath, folderFiles);
+			const auto latest = findLatest(relativePath, projectFiles);
 			bool bPostpone = false;
 			bool bFinishPath = false;
-			std::set<std::string> askedFolders;
+			std::set<std::string> askedProjects;
 			std::vector<std::filesystem::path> refusedDests;
-			for (const auto& folderFile : folderFiles)
+			for (const auto& projectFile : projectFiles)
 			{
 				const auto action
-					= folderFile.epochMs
-						? processExisting(runState, editor, diffCommand, relativePath, folderFile, latest)
+					= projectFile.epochMs
+						? processExisting(runState, editor, diffCommand, relativePath, projectFile, latest)
 						: processMissing(
-							  runState, editor, relativePath, folderFile, folderFiles, latest, askedFolders, refusedDests);
+							  runState, editor, relativePath, projectFile, projectFiles, latest, askedProjects, refusedDests);
 				if (action == EAction::FinishPath) bFinishPath = true;
 				const auto step = consumeAction(action, runState, config, savedConfig, relativePath, bPostpone);
 				if (step != EStep::Continue) return;
@@ -562,40 +562,41 @@ namespace main_sync
 		static GlobMatcherList makeMatcherList(const SavedConfig& savedConfig)
 		{
 			GlobMatcherList matchers;
-			for (const auto& folder : savedConfig.folderToSyncList)
+			for (const auto& project : savedConfig.projectToSyncList)
 			{
-				matchers.ignoreList.emplace_back(std::filesystem::path(folder) / ".git");
+				matchers.ignoreList.emplace_back(std::filesystem::path(project) / ".git");
 				for (const auto& pathToIgnore : savedConfig.pathToIgnoreList)
-					matchers.ignoreList.emplace_back(std::filesystem::path(folder) / pathToIgnore);
+					matchers.ignoreList.emplace_back(std::filesystem::path(project) / pathToIgnore);
 			}
-			for (const auto& folder : savedConfig.folderToSyncList)
+			for (const auto& project : savedConfig.projectToSyncList)
 			{
-				LOG_INFO("loading .gitignore", folder);
+				LOG_INFO("loading .gitignore", project);
 				std::set<std::string> gitIgnoreFileSet;
-				updateFileSet(folder, gitIgnoreFileSet, true, matchers);
+				updateFileSet(project, gitIgnoreFileSet, true, matchers);
 				for (const auto& relativePath : gitIgnoreFileSet)
-					updateMatchersFromGitIgnore(std::filesystem::path(folder) / relativePath, matchers);
+					updateMatchersFromGitIgnore(std::filesystem::path(project) / relativePath, matchers);
 			}
 			return matchers;
 		}
 
-		static std::map<std::string, std::vector<FolderFile>> makeFolderFileMap(
+		static std::map<std::string, std::vector<ProjectFile>> makeProjectFileMap(
 			const SavedConfig& savedConfig, const GlobMatcherList& matchers)
 		{
-			std::set<std::string> allFoldersFileSet;
-			for (const auto& folder : savedConfig.folderToSyncList)
+			std::set<std::string> allProjectsFileSet;
+			for (const auto& project : savedConfig.projectToSyncList)
 			{
-				const auto before = allFoldersFileSet.size();
-				LOG_INFO("scanning", folder);
-				updateFileSet(folder, allFoldersFileSet, false, matchers);
-				LOG_INFO("scanned", folder, "added", allFoldersFileSet.size() - before);
+				const auto before = allProjectsFileSet.size();
+				LOG_INFO("scanning", project);
+				updateFileSet(project, allProjectsFileSet, false, matchers);
+				LOG_INFO("scanned", project, "added", allProjectsFileSet.size() - before);
 			}
 
-			std::map<std::string, std::vector<FolderFile>> folderFileMap;
-			for (const auto& relativePath : allFoldersFileSet)
-				for (const auto& folder : savedConfig.folderToSyncList) updateFolderFileMap(folderFileMap, relativePath, folder);
-			LOG_INFO("collected", folderFileMap.size(), "paths");
-			return folderFileMap;
+			std::map<std::string, std::vector<ProjectFile>> projectFileMap;
+			for (const auto& relativePath : allProjectsFileSet)
+				for (const auto& project : savedConfig.projectToSyncList)
+					updateProjectFileMap(projectFileMap, relativePath, project);
+			LOG_INFO("collected", projectFileMap.size(), "paths");
+			return projectFileMap;
 		}
 	} // namespace detail
 
@@ -607,19 +608,19 @@ namespace main_sync
 		const std::string diffCommand = savedConfig.diffCommand.empty() ? DEFAULT_DIFF_COMMAND : savedConfig.diffCommand;
 
 		LOG_INFO("sync run",
-			savedConfig.folderToSyncList.size(),
-			"folders",
+			savedConfig.projectToSyncList.size(),
+			"projects",
 			(runState.bInteractive ? "interactive" : "non-interactive"));
 
 		const auto matchers = detail::makeMatcherList(savedConfig);
-		const auto folderFileMap = detail::makeFolderFileMap(savedConfig, matchers);
+		const auto projectFileMap = detail::makeProjectFileMap(savedConfig, matchers);
 		std::size_t index = 0;
-		const auto total = folderFileMap.size();
-		for (const auto& [relativePath, folderFiles] : folderFileMap)
+		const auto total = projectFileMap.size();
+		for (const auto& [relativePath, projectFiles] : projectFileMap)
 		{
 			++index;
 			LOG_INFO("comparing", index, "/", total, relativePath);
-			detail::runFile(runState, config, savedConfig, editor, diffCommand, relativePath, folderFiles);
+			detail::runFile(runState, config, savedConfig, editor, diffCommand, relativePath, projectFiles);
 			if (runState.bQuit) break;
 		}
 		runState.syncCountTrack.log();

@@ -26,8 +26,8 @@ struct ConfigConfig
 	bool bShowHelp = false;
 	std::string editorCommand;
 	std::string diffCommand;
-	std::vector<std::string> folderToAddList;
-	std::vector<std::string> folderToRemoveList;
+	std::vector<std::string> projectToAddList;
+	std::vector<std::string> projectToRemoveList;
 	std::vector<std::string> pathToIgnoreList;
 	std::vector<std::string> pathToTrackList;
 };

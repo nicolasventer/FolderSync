@@ -13,10 +13,10 @@ Checklist for the target interface in [README.md](README.md).
 - [x] `edit`: open the config file in the editor
 - [x] `--command`: editor command (default: `code`)
 - [x] `--diff`: diff command (default: `$editor --diff $1 $2`)
-- [x] `--add {folder}`: add a folder to sync
-- [x] `--remove {folder}`: remove a folder from the sync list
-- [x] `--ignore {path}`: ignore a path inside a synced folder
-- [x] `--track {path}`: stop ignoring a path inside a synced folder
+- [x] `--add {project}`: add a project to sync
+- [x] `--remove {project}`: remove a project from the sync list
+- [x] `--ignore {path}`: ignore a path inside a synced project
+- [x] `--track {path}`: stop ignoring a path inside a synced project
 - [x] Per-file last sync time in the config
 - [x] Honor `.gitignore`
 - [x] Skip paths added with `--ignore`
@@ -33,23 +33,23 @@ Checklist for the target interface in [README.md](README.md).
 
 ## Sync run
 
-Sync run compares the copies of each relative path across `folderToSyncList`. One pass, no repeat, no per-file mode, and no merge. `lastSyncTimeMap` stores one time per relative path, in Unix epoch milliseconds.
+Sync run compares the copies of each relative path across `projectToSyncList`. One pass, no repeat, no per-file mode, and no merge. `lastSyncTimeMap` stores one time per relative path, in Unix epoch milliseconds.
 
-Only regular text files are collected. A file with a NUL byte is skipped. Every folder shares one ignore list: `pathToIgnoreList`, then each folder's `.gitignore` rules.
+Only regular text files are collected. A file with a NUL byte is skipped. Every project shares one ignore list: `pathToIgnoreList`, then each project's `.gitignore` rules.
 
 ```text
-for each folder
+for each project
   collect .gitignore paths and add them to the shared matchers
-for each folder
+for each project
   collect text relative paths into one set
 for each relative path
-  for each folder
+  for each project
     record the file mtime, or absent when the file is missing
 for each relative path
   if lastSyncTime is newer than every copy and every missing directory --> sync checked
   else
     latest = the copy with the greatest mtime
-    for each folder
+    for each project
       present, older than latest, contents differ --> diff
       absent, directory newer than latest --> delete the existing copies
       absent otherwise --> create from latest
@@ -60,26 +60,26 @@ for each relative path
 print sync checked, newly synced, not synced
 ```
 
-The latest copy is the existing file with the greatest modification time. A tie keeps the first folder in `folderToSyncList` order. A diff is raised on a copy whose time is strictly older than that latest copy and whose bytes differ. The saved command is expanded in one scan: `$editor` is the editor, `$1` and `$file` are the older path, `$2` and `$otherFile` are the latest path. Substituted paths are double-quoted.
+The latest copy is the existing file with the greatest modification time. A tie keeps the first project in `projectToSyncList` order. A diff is raised on a copy whose time is strictly older than that latest copy and whose bytes differ. The saved command is expanded in one scan: `$editor` is the editor, `$1` and `$file` are the older path, `$2` and `$otherFile` are the latest path. Substituted paths are double-quoted.
 
 `lastSyncTime` skips the path when it is strictly newer than every existing copy and strictly newer than the containing directory of every missing copy. A path with no stored sync time is not skipped. A skipped path counts as sync checked and is not written again.
 
 **Interactive diff.** Print the command and run it, then show `c: continue, p: post-pone, o: open diff, i: ignore, q: quit`.
 
 - `c` accepts this diff. The sync time is written after the path is finished.
-- `p` leaves `lastSyncTime` unchanged. The other folders for this path are still visited. The path ends not synced.
+- `p` leaves `lastSyncTime` unchanged. The other projects for this path are still visited. The path ends not synced.
 - `o` runs the same diff command again and shows the same prompt.
 - `i` inserts the relative path into `pathToIgnoreList` and writes the config immediately. The rest of this path is skipped. No sync time is set. The path counts as newly synced.
 - `q` stops the run without counting the current path. Paths not reached are left out. The log is still printed.
 
-**Deletion and creation.** For a missing copy, compare that folder's containing directory with the latest copy. A directory that is strictly newer is a deletion: ask to delete each existing copy, once. Otherwise it is a creation: ask to copy the latest file into the folder that lacks it.
+**Deletion and creation.** For a missing copy, compare that project's containing directory with the latest copy. A directory that is strictly newer is a deletion: ask to delete each existing copy, once. Otherwise it is a creation: ask to copy the latest file into the project that lacks it.
 
 Create prompt: `c: create, d: delete, n: do nothing, p: post-pone, o: open file, i: ignore, q: quit`.
 
 Delete prompt: `d: delete, c: create, n: do nothing, p: post-pone, o: open file, i: ignore, q: quit`.
 
-- `c` on create copies the latest file, creating parent directories. `c` on delete copies the latest file into the missing folder that raised the delete proposal, then stops asking to delete the other copies for that missing folder. The path walk continues so other missing folders can still be proposed.
-- `d` on delete removes that existing copy. `d` on create switches to the delete proposal and asks to delete each existing copy. If any of those copies is removed, the rest of this relative path is skipped so a later missing folder is not offered a create from a file that was just removed.
+- `c` on create copies the latest file, creating parent directories. `c` on delete copies the latest file into the missing project that raised the delete proposal, then stops asking to delete the other copies for that missing project. The path walk continues so other missing projects can still be proposed.
+- `d` on delete removes that existing copy. `d` on create switches to the delete proposal and asks to delete each existing copy. If any of those copies is removed, the rest of this relative path is skipped so a later missing project is not offered a create from a file that was just removed.
 - `n` on delete does nothing. `n` on create writes an empty file at the destination and deletes it, so the parent directory's modification time changes. `n` still allows the sync mark. When that mark would not be strictly newer than a directory touched by a refused create, it is stored one millisecond later.
 - `p` is the same postpone as on a diff.
 - `o` opens the file already on disk (the copy that would be deleted, or the latest file that would be copied) and shows the same prompt again.

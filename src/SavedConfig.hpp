@@ -11,7 +11,7 @@ struct SavedConfig
 {
 	std::string editorCommand;
 	std::string diffCommand;
-	std::set<std::string> folderToSyncList;			 // relative paths for local, global paths for global
+	std::set<std::string> projectToSyncList;		 // relative paths for local, global paths for global
 	std::set<std::string> pathToIgnoreList;			 // relative paths
 	std::map<std::string, uint64_t> lastSyncTimeMap; // key is file relative path, value is last sync time
 
@@ -27,4 +27,4 @@ struct SavedConfig
 	void setSyncTime(const std::string& relativePath, uint64_t timeMs) { lastSyncTimeMap[relativePath] = timeMs; }
 };
 
-JW_JSON_OBJECT(SavedConfig, editorCommand, diffCommand, folderToSyncList, pathToIgnoreList, lastSyncTimeMap);
+JW_JSON_OBJECT(SavedConfig, editorCommand, diffCommand, projectToSyncList, pathToIgnoreList, lastSyncTimeMap);

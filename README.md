@@ -1,6 +1,6 @@
 # FolderSync
 
-`FolderSync` compares a project folder to a saved snapshot and copies or reviews each file according to its sync mode. The interface below is the target design. What is not built yet is tracked in [`TODO.md`](TODO.md).
+`FolderSync` compares a project to a saved snapshot and copies or reviews each file according to its sync mode. The interface below is the target design. What is not built yet is tracked in [`TODO.md`](TODO.md).
 
 ## Sync modes
 
@@ -24,22 +24,22 @@ Config is JSON.
 `--add` and `--remove` read a relative path from the directory where you started the command. Started in `repo/app`:
 
 ```bash
-folder_sync --cwd ../other config --add my_folder
+folder_sync --cwd ../other config --add my_project
 ```
 
-`my_folder` is `repo/app/my_folder`. The config file is `repo/other/.folder_sync_config.json`, and it stores `../app/my_folder`. The same `--add` with `--global` stores the absolute path of `repo/app/my_folder` in the home config.
+`my_project` is `repo/app/my_project`. The config file is `repo/other/.folder_sync_config.json`, and it stores `../app/my_project`. The same `--add` with `--global` stores the absolute path of `repo/app/my_project` in the home config.
 
 An absolute `--add` or `--remove` path is taken as written. A local config stores it relative to the config file's directory. A global config stores the absolute path.
 
-`--ignore` and `--track` read a path the same way, then turn it into an absolute path. That absolute path must start with a folder path already stored in the sync list, including a folder added earlier in the same command. The config stores the remainder, relative to that folder. Folders are checked in lexicographic order, so a parent folder is used before a folder inside it. If no stored folder is a prefix, the command fails and the config is not saved.
+`--ignore` and `--track` read a path the same way, then turn it into an absolute path. That absolute path must start with a project path already stored in the sync list, including a project added earlier in the same command. The config stores the remainder, relative to that project. Projects are checked in lexicographic order, so a parent project is used before a project inside it. If no stored project is a prefix, the command fails and the config is not saved.
 
-Started in `repo/app`, with only `my_folder` in a global config:
+Started in `repo/app`, with only `my_project` in a global config:
 
 ```bash
-folder_sync --global config --ignore my_folder/skip_me
+folder_sync --global config --ignore my_project/skip_me
 ```
 
-The home config stores `skip_me`. A local config stores that folder as a relative path, such as `../app/my_folder`. That relative path is not a prefix of the absolute ignore path, so the same `--ignore` fails.
+The home config stores `skip_me`. A local config stores that project as a relative path, such as `../app/my_project`. That relative path is not a prefix of the absolute ignore path, so the same `--ignore` fails.
 
 An editor or diff command on the command line replaces the saved command. An empty saved command is set to `code` or `$editor --diff $1 $2`.
 
@@ -48,7 +48,7 @@ Paths listed in `.gitignore` are skipped, along with paths added with `--ignore`
 ## Usage
 
 ```bash
-folder_sync --local config --add my_folder
+folder_sync --local config --add my_project
 folder_sync --local config --edit
 folder_sync --local sync status
 folder_sync --global sync run
@@ -60,16 +60,16 @@ folder_sync --global sync run
 --edit                  open the config file in the editor
 --editor-command        editor to use (default: code)
 --diff-command          diff command (default: $editor --diff $1 $2)
---add {folder}          add a folder to sync
---remove {folder}       remove a folder from the sync list
---ignore {path}         ignore a path inside a synced folder; stored relative to that folder
---track {path}          stop ignoring a path inside a synced folder
+--add {project}         add a project to sync
+--remove {project}      remove a project from the sync list
+--ignore {path}         ignore a path inside a synced project; stored relative to that project
+--track {path}          stop ignoring a path inside a synced project
 ```
 
 ### `sync`
 
 ```text
-run                     sync the folders
+run                     sync the projects
     --non-interactive   print every diff command, without prompts
 status                  list files not yet synced, or not yet confirmed
 confirm                 mark auto, partial, and manual files as synced
@@ -81,10 +81,10 @@ Interactive sync waits for a key:
 - `q`: quit
 - `p`: postpone
 
-For a project folder `my_folder`, the diff opens the last snapshot against the working file:
+For a project `my_project`, the diff opens the last snapshot against the working file:
 
 ```text
-code --diff tmp/folder_sync/my_folder/my_sub_folder/file.target my_sub_folder/file.cpp
+code --diff tmp/folder_sync/my_project/my_sub_folder/file.target my_sub_folder/file.cpp
 ```
 
 ## Build

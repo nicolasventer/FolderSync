@@ -63,21 +63,21 @@ std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode)
 		| lyra::opt(config.config.editorCommand, "editor")["-c"]["--command"]("replace the saved editor command (default: code)")
 		| lyra::opt(config.config.diffCommand, "diff")["-d"]["--diff"](
 			"replace the saved diff command (default: $editor --diff $1 $2)")
-		| lyra::opt(detail::getParseListFn(config.config.folderToAddList), "folder")
-			  .cardinality(0, 0)["-a"]["--add"]("add a folder to the list of synced folders")
-		| lyra::opt(detail::getParseListFn(config.config.folderToRemoveList), "folder")
-			  .cardinality(0, 0)["-r"]["--remove"]("remove a folder from the list of synced folders")
+		| lyra::opt(detail::getParseListFn(config.config.projectToAddList), "project")
+			  .cardinality(0, 0)["-a"]["--add"]("add a project to the list of synced projects")
+		| lyra::opt(detail::getParseListFn(config.config.projectToRemoveList), "project")
+			  .cardinality(0, 0)["-r"]["--remove"]("remove a project from the list of synced projects")
 		| lyra::opt(detail::getParseListFn(config.config.pathToIgnoreList), "path")
-			  .cardinality(0, 0)["-i"]["--ignore"]("ignore a path inside a synced folder, or fail if none contains it")
+			  .cardinality(0, 0)["-i"]["--ignore"]("ignore a path inside a synced project, or fail if none contains it")
 		| lyra::opt(detail::getParseListFn(config.config.pathToTrackList), "path")
-			  .cardinality(0, 0)["-t"]["--track"]("stop ignoring a path inside a synced folder, or fail if none contains it");
+			  .cardinality(0, 0)["-t"]["--track"]("stop ignoring a path inside a synced project, or fail if none contains it");
 
 	lyra::group syncSubcommands;
 	syncSubcommands.required();
 	syncSubcommands.require(1, 1);
 
 	auto syncRunCommand
-		= lyra::command("run", [&](const lyra::group&) { config.sync.command = ESyncCommand::Run; })("sync the folders")
+		= lyra::command("run", [&](const lyra::group&) { config.sync.command = ESyncCommand::Run; })("sync the projects")
 		| lyra::help(config.sync.run.bShowHelp)
 		| lyra::opt(config.sync.run.bNonInteractive)["-n"]["--non-interactive"]("print every diff command, without prompts");
 
@@ -93,8 +93,9 @@ std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode)
 	syncSubcommands |= syncStatusCommand;
 	syncSubcommands |= syncConfirmCommand;
 
-	auto syncCommand = lyra::command("sync", [&](const lyra::group&) { config.command = ECommandType::Sync; })("sync the folders")
-					 | lyra::help(config.sync.bShowHelp) | syncSubcommands;
+	auto syncCommand
+		= lyra::command("sync", [&](const lyra::group&) { config.command = ECommandType::Sync; })("sync the projects")
+		| lyra::help(config.sync.bShowHelp) | syncSubcommands;
 
 	subcommands |= editCommand;
 	subcommands |= configCommand;
@@ -242,32 +243,32 @@ bool configSavedConfig(const Config& config, SavedConfig& savedConfig, const std
 
 	if (config.bGlobal)
 	{
-		std::set<std::string> normalizedFolders;
-		for (const auto& folder : savedConfig.folderToSyncList)
-			normalizedFolders.insert(fs::path(folder).lexically_normal().string());
-		savedConfig.folderToSyncList = std::move(normalizedFolders);
+		std::set<std::string> normalizedProjects;
+		for (const auto& project : savedConfig.projectToSyncList)
+			normalizedProjects.insert(fs::path(project).lexically_normal().string());
+		savedConfig.projectToSyncList = std::move(normalizedProjects);
 	}
 
-	auto getFolder = [&](const std::string& pathStr) -> std::string
+	auto getProject = [&](const std::string& pathStr) -> std::string
 	{
 		const auto path = fs::path(pathStr);
 		const auto pathFromInitialCwd = path.is_absolute() ? path : initialCwd / path;
 		return config.bGlobal ? fs::absolute(pathFromInitialCwd).lexically_normal().string()
 							  : fs::relative(pathFromInitialCwd, fs::current_path()).string();
 	};
-	for (const auto& folderToAdd : config.config.folderToAddList) savedConfig.folderToSyncList.insert(getFolder(folderToAdd));
-	for (const auto& folderToRemove : config.config.folderToRemoveList)
-		savedConfig.folderToSyncList.erase(getFolder(folderToRemove));
+	for (const auto& projectToAdd : config.config.projectToAddList)
+		savedConfig.projectToSyncList.insert(getProject(projectToAdd));
+	for (const auto& projectToRemove : config.config.projectToRemoveList)
+		savedConfig.projectToSyncList.erase(getProject(projectToRemove));
 
 	auto getPath = [&](const std::string& pathStr) -> std::string
 	{
 		const auto path = fs::path(pathStr);
-		const auto absolutePathFromInitialCwd
-			= fs::absolute(path.is_absolute() ? path : initialCwd / path).lexically_normal();
-		for (const auto& folder : savedConfig.folderToSyncList)
-			if (utils::str::bStartWith(absolutePathFromInitialCwd.string(), folder))
-				return fs::relative(absolutePathFromInitialCwd, fs::path(folder)).string();
-		throw std::runtime_error("Path " + absolutePathFromInitialCwd.string() + " is not a child of any folder in the config");
+		const auto absolutePathFromInitialCwd = fs::absolute(path.is_absolute() ? path : initialCwd / path).lexically_normal();
+		for (const auto& project : savedConfig.projectToSyncList)
+			if (utils::str::bStartWith(absolutePathFromInitialCwd.string(), project))
+				return fs::relative(absolutePathFromInitialCwd, fs::path(project)).string();
+		throw std::runtime_error("Path " + absolutePathFromInitialCwd.string() + " is not a child of any project in the config");
 	};
 
 	try
@@ -297,8 +298,8 @@ void writeSavedConfig(const Config& config, const SavedConfig& savedConfig, bool
 	const auto fullPath = fs::absolute(configPath).string();
 	const auto fileName = configPath.filename().string();
 	std::cout << fileName << (bCreated ? " created " : " updated ") << fullPath << std::endl;
-	if (!config.config.folderToAddList.empty() || !config.config.folderToRemoveList.empty())
-		std::cout << "sync folder list: " << utils::container::join(savedConfig.folderToSyncList, ", ") << std::endl;
+	if (!config.config.projectToAddList.empty() || !config.config.projectToRemoveList.empty())
+		std::cout << "sync project list: " << utils::container::join(savedConfig.projectToSyncList, ", ") << std::endl;
 	if (!config.config.pathToIgnoreList.empty() || !config.config.pathToTrackList.empty())
 		std::cout << "ignored folder list: " << utils::container::join(savedConfig.pathToIgnoreList, ", ") << std::endl;
 }
