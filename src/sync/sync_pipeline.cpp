@@ -348,11 +348,13 @@ namespace main_sync
 			writeSavedConfig(config, savedConfig, false);
 		}
 
-		static bool bSyncTimeNewer(
-			const SavedConfig& savedConfig, const std::string& relativePath, const std::vector<ProjectFile>& projectFiles)
+		static bool bProjectCovered(const SavedConfig& savedConfig,
+			const std::string& relativePath,
+			const std::string& project,
+			const std::vector<ProjectFile>& projectFiles)
 		{
 			namespace fs = std::filesystem;
-			const auto syncTime = savedConfig.findSyncTime(relativePath);
+			const auto syncTime = savedConfig.findSyncTime(relativePath, project);
 			if (!syncTime) return false;
 			for (const auto& projectFile : projectFiles)
 			{
@@ -471,7 +473,7 @@ namespace main_sync
 			const std::vector<ProjectFile>& projectFiles,
 			const LatestCopy& latest,
 			std::set<std::string>& askedProjects,
-			std::vector<std::filesystem::path>& refusedDests)
+			std::optional<std::filesystem::path>& refusedDest)
 		{
 			namespace fs = std::filesystem;
 			if (!latest.bFound) return EAction::Continue;
@@ -483,7 +485,7 @@ namespace main_sync
 				return action;
 			}
 			const auto action = handleCreation(runState, editor, latest.path, dest);
-			if (action == EAction::DoNothing) refusedDests.push_back(dest);
+			if (action == EAction::DoNothing) refusedDest = dest;
 			if (action != EAction::Delete) return action;
 			const auto deleteAction = askDeletes(runState, editor, relativePath, projectFiles, latest, dest, askedProjects);
 			if (deleteAction == EAction::Quit || deleteAction == EAction::Ignore || deleteAction == EAction::Postpone
@@ -492,26 +494,25 @@ namespace main_sync
 			return bExistingCopyRemoved(relativePath, projectFiles) ? EAction::FinishPath : EAction::Continue;
 		}
 
-		static uint64_t syncTimeAfterTouch(const std::vector<std::filesystem::path>& refusedDests)
+		static uint64_t syncTimeAfterTouch(const std::optional<std::filesystem::path>& refusedDest)
 		{
 			namespace fs = std::filesystem;
 			auto timeMs = utils::time::nowEpochMs();
-			for (const auto& dest : refusedDests)
-			{
-				const auto dir = dest.parent_path();
-				if (dir.empty() || !fs::exists(dir)) continue;
-				const auto dirMs = utils::time::toEpochMs(fs::last_write_time(dir));
-				if (timeMs <= dirMs) timeMs = dirMs + 1;
-			}
+			if (!refusedDest) return timeMs;
+			const auto dir = refusedDest->parent_path();
+			if (dir.empty() || !fs::exists(dir)) return timeMs;
+			const auto dirMs = utils::time::toEpochMs(fs::last_write_time(dir));
+			if (timeMs <= dirMs) timeMs = dirMs + 1;
 			return timeMs;
 		}
 
 		static void markSynced(const Config& config,
 			SavedConfig& savedConfig,
 			const std::string& relativePath,
-			const std::vector<std::filesystem::path>& refusedDests)
+			const std::string& project,
+			const std::optional<std::filesystem::path>& refusedDest)
 		{
-			savedConfig.setSyncTime(relativePath, syncTimeAfterTouch(refusedDests));
+			savedConfig.setSyncTime(relativePath, project, syncTimeAfterTouch(refusedDest));
 			writeSavedConfig(config, savedConfig, false);
 		}
 
@@ -523,39 +524,37 @@ namespace main_sync
 			const std::string& relativePath,
 			const std::vector<ProjectFile>& projectFiles)
 		{
-			if (bSyncTimeNewer(savedConfig, relativePath, projectFiles))
-			{
-				++runState.syncCountTrack.syncChecked;
-				return;
-			}
-
 			const auto latest = findLatest(relativePath, projectFiles);
-			bool bPostpone = false;
+			bool bAnyPostpone = false;
+			bool bAnyUncovered = false;
 			bool bFinishPath = false;
 			std::set<std::string> askedProjects;
-			std::vector<std::filesystem::path> refusedDests;
 			for (const auto& projectFile : projectFiles)
 			{
+				if (bProjectCovered(savedConfig, relativePath, projectFile.project, projectFiles)) continue;
+				bAnyUncovered = true;
+				bool bPostpone = false;
+				std::optional<std::filesystem::path> refusedDest;
 				const auto action
 					= projectFile.epochMs
 						? processExisting(runState, editor, diffCommand, relativePath, projectFile, latest)
 						: processMissing(
-							  runState, editor, relativePath, projectFile, projectFiles, latest, askedProjects, refusedDests);
+							  runState, editor, relativePath, projectFile, projectFiles, latest, askedProjects, refusedDest);
 				if (action == EAction::FinishPath) bFinishPath = true;
 				const auto step = consumeAction(action, runState, config, savedConfig, relativePath, bPostpone);
 				if (step != EStep::Continue) return;
+				if (bPostpone) bAnyPostpone = true;
+				else if (runState.bInteractive) markSynced(config, savedConfig, relativePath, projectFile.project, refusedDest);
 				if (bFinishPath) break;
 			}
 
-			if (!runState.bInteractive || bPostpone)
+			++runState.syncCountTrack.syncChecked;
+			if (!bAnyUncovered) return;
+			if (!runState.bInteractive || bAnyPostpone)
 			{
-				++runState.syncCountTrack.syncChecked;
 				++runState.syncCountTrack.notSynced;
 				return;
 			}
-
-			markSynced(config, savedConfig, relativePath, refusedDests);
-			++runState.syncCountTrack.syncChecked;
 			++runState.syncCountTrack.newlySynced;
 		}
 

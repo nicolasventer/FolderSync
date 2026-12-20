@@ -17,7 +17,7 @@ Checklist for the target interface in [README.md](README.md).
 - [x] `--remove {project}`: remove a project from the sync list
 - [x] `--ignore {path}`: ignore a path inside a synced project
 - [x] `--track {path}`: stop ignoring a path inside a synced project
-- [x] Per-file last sync time in the config
+- [x] Per-file, per-project last sync time in the config
 - [x] Honor `.gitignore`
 - [x] Skip paths added with `--ignore`
 - [x] `sync run`, `sync status`, and `sync confirm` are accepted on the command line
@@ -33,7 +33,7 @@ Checklist for the target interface in [README.md](README.md).
 
 ## Sync run
 
-Sync run compares the copies of each relative path across `projectToSyncList`. One pass, no repeat, no per-file mode, and no merge. `lastSyncTimeMap` stores one time per relative path, in Unix epoch milliseconds.
+Sync run compares the copies of each relative path across `projectToSyncList`. One pass, no repeat, no per-file mode, and no merge. `lastSyncTimeMap` stores one time per relative path and project, in Unix epoch milliseconds.
 
 Only regular text files are collected. A file with a NUL byte is skipped. Every project shares one ignore list: `pathToIgnoreList`, then each project's `.gitignore` rules.
 
@@ -46,28 +46,31 @@ for each relative path
   for each project
     record the file mtime, or absent when the file is missing
 for each relative path
-  if lastSyncTime is newer than every copy and every missing directory --> sync checked
-  else
-    latest = the copy with the greatest mtime
-    for each project
+  latest = the copy with the greatest mtime
+  for each project
+    if that project's lastSyncTime is newer than every copy and every missing directory --> skip this project
+    else
       present, older than latest, contents differ --> diff
       absent, directory newer than latest --> delete the existing copies
       absent otherwise --> create from latest
-    q --> stop, then print the log
-    i --> ignore this path, write the config, newly synced
-    p --> not synced
-    c, d, n, or nothing to ask --> set lastSyncTime, write the config, newly synced
+      q --> stop, then print the log
+      i --> ignore this path, write the config, newly synced
+      p --> leave this project unmarked
+      c, d, n, or nothing to ask --> set lastSyncTime for this project, write the config
+  every project skipped --> sync checked
+  any p, or non-interactive with an uncovered project --> not synced
+  otherwise --> newly synced
 print sync checked, newly synced, not synced
 ```
 
 The latest copy is the existing file with the greatest modification time. A tie keeps the first project in `projectToSyncList` order. A diff is raised on a copy whose time is strictly older than that latest copy and whose bytes differ. The saved command is expanded in one scan: `$editor` is the editor, `$1` and `$file` are the older path, `$2` and `$otherFile` are the latest path. Substituted paths are double-quoted.
 
-`lastSyncTime` skips the path when it is strictly newer than every existing copy and strictly newer than the containing directory of every missing copy. A path with no stored sync time is not skipped. A skipped path counts as sync checked and is not written again.
+A project is skipped when its stored `lastSyncTime` is strictly newer than every existing copy and strictly newer than the containing directory of every missing copy. A project with no stored sync time is not skipped. Latest is still taken from every project, including skipped ones. A path whose projects are all skipped counts as sync checked and is not written again.
 
 **Interactive diff.** Print the command and run it, then show `c: continue, p: post-pone, o: open diff, i: ignore, q: quit`.
 
-- `c` accepts this diff. The sync time is written after the path is finished.
-- `p` leaves `lastSyncTime` unchanged. The other projects for this path are still visited. The path ends not synced.
+- `c` accepts this diff. The sync time for this project is written as soon as the project finishes.
+- `p` leaves this project's `lastSyncTime` unchanged. The other projects for this path are still visited. The path ends not synced.
 - `o` runs the same diff command again and shows the same prompt.
 - `i` inserts the relative path into `pathToIgnoreList` and writes the config immediately. The rest of this path is skipped. No sync time is set. The path counts as newly synced.
 - `q` stops the run without counting the current path. Paths not reached are left out. The log is still printed.
@@ -86,9 +89,9 @@ Delete prompt: `d: delete, c: create, n: do nothing, p: post-pone, o: open file,
 - `i` is the same ignore as on a diff.
 - `q` is the same quit as on a diff.
 
-The sync time is written after the path is finished, when no answer was `p` or `i`. A path with nothing to ask, and no `p` or `i`, is marked the same way as `c`, `d`, and `n`. Each `setSyncTime` is followed immediately by a write of the config.
+The sync time for a project is written as soon as that project finishes, when no answer for that project was `p` or `i`. A project with nothing to ask, and no `p` or `i`, is marked the same way as `c`, `d`, and `n`. A refused create stores one optional destination; when the mark would not be strictly newer than that touched directory, it is stored one millisecond later. Each `setSyncTime` is followed immediately by a write of the config.
 
-**Non-interactive** (`--non-interactive`). Print each diff command, `delete <path>`, or `create <source> -> <dest>` when it is found. Do not run the diff, do not copy or delete, and do not ask for a key. Those paths count as sync checked and not synced. A path already covered by `lastSyncTime` still counts as sync checked only.
+**Non-interactive** (`--non-interactive`). Print each diff command, `delete <path>`, or `create <source> -> <dest>` when it is found. Do not run the diff, do not copy or delete, and do not ask for a key. Those paths count as sync checked and not synced. A path whose projects are already covered by `lastSyncTime` still counts as sync checked only.
 
 At the end, including after `q`, print `sync checked`, `newly synced`, and `not synced`.
 
@@ -96,4 +99,4 @@ At the end, including after `q`, print `sync checked`, `newly synced`, and `not 
 - newly synced: finished with `c`, `d`, `i`, `n`, or with nothing to ask
 - not synced: finished with `p`, or printed in non-interactive mode and not already covered by `lastSyncTime`
 
-A path skipped because its sync time is already newer is sync checked, and it is not newly synced.
+A path skipped because every project's sync time is already newer is sync checked, and it is not newly synced.

@@ -29,7 +29,10 @@
     "projectToSyncList": ["left", "right"],
     "pathToIgnoreList": ["**/skip_me.txt"],
     "lastSyncTimeMap": {
-      "fresh.txt": 4102444800000
+      "fresh.txt": {
+        "left": 4102444800000,
+        "right": 4102444800000
+      }
     }
   }
 }

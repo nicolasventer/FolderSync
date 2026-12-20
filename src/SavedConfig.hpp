@@ -11,20 +11,26 @@ struct SavedConfig
 {
 	std::string editorCommand;
 	std::string diffCommand;
-	std::set<std::string> projectToSyncList;		 // relative paths for local, global paths for global
-	std::set<std::string> pathToIgnoreList;			 // relative paths
-	std::map<std::string, uint64_t> lastSyncTimeMap; // key is file relative path, value is last sync time
+	std::set<std::string> projectToSyncList; // relative paths for local, global paths for global
+	std::set<std::string> pathToIgnoreList;	 // relative paths
+	// first key is file relative path, second key is project, value is last sync time
+	std::map<std::string, std::map<std::string, uint64_t>> lastSyncTimeMap;
 
-	// missing path returns nullopt
-	std::optional<uint64_t> findSyncTime(const std::string& relativePath) const
+	// missing path or project returns nullopt
+	std::optional<uint64_t> findSyncTime(const std::string& relativePath, const std::string& project) const
 	{
-		const auto it = lastSyncTimeMap.find(relativePath);
-		if (it == lastSyncTimeMap.end()) return std::nullopt;
-		return it->second;
+		const auto pathIt = lastSyncTimeMap.find(relativePath);
+		if (pathIt == lastSyncTimeMap.end()) return std::nullopt;
+		const auto projectIt = pathIt->second.find(project);
+		if (projectIt == pathIt->second.end()) return std::nullopt;
+		return projectIt->second;
 	}
 
-	// writes lastSyncTimeMap for that relative path only
-	void setSyncTime(const std::string& relativePath, uint64_t timeMs) { lastSyncTimeMap[relativePath] = timeMs; }
+	// writes lastSyncTimeMap for that relative path and project only
+	void setSyncTime(const std::string& relativePath, const std::string& project, uint64_t timeMs)
+	{
+		lastSyncTimeMap[relativePath][project] = timeMs;
+	}
 };
 
 JW_JSON_OBJECT(SavedConfig, editorCommand, diffCommand, projectToSyncList, pathToIgnoreList, lastSyncTimeMap);
