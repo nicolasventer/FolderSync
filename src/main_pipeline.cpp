@@ -2,7 +2,6 @@
 #include "Config.hpp"
 #include "SavedConfig.hpp"
 #include "jwrap/jwrap.hpp"
-#include "utils/container.hpp"
 #include "utils/file.hpp"
 #include "utils/str.hpp"
 #include <cstdlib>
@@ -301,7 +300,13 @@ void writeSavedConfig(const Config& config, const SavedConfig& savedConfig, bool
 	const auto fileName = configPath.filename().string();
 	std::cout << fileName << (bCreated ? " created " : " updated ") << fullPath << std::endl;
 	if (!config.config.projectToAddList.empty() || !config.config.projectToRemoveList.empty())
-		std::cout << "sync project list: " << utils::container::join(savedConfig.projectToSyncList, ", ") << std::endl;
+	{
+		std::cout << "sync project list:" << std::endl;
+		for (const auto& project : savedConfig.projectToSyncList) std::cout << project << std::endl;
+	}
 	if (!config.config.pathToIgnoreList.empty() || !config.config.pathToTrackList.empty())
-		std::cout << "ignored folder list: " << utils::container::join(savedConfig.pathToIgnoreList, ", ") << std::endl;
+	{
+		std::cout << "ignored folder list:" << std::endl;
+		for (const auto& path : savedConfig.pathToIgnoreList) std::cout << path << std::endl;
+	}
 }
