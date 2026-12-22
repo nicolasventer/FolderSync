@@ -608,24 +608,6 @@ namespace main_sync
 			}
 			return true;
 		}
-
-		static void stampCreatedFile(SavedConfig& savedConfig,
-			const std::string& relativePath,
-			const std::string& destProject,
-			const std::vector<ProjectFile>& projectFiles,
-			const LatestCopy& latest)
-		{
-			namespace fs = std::filesystem;
-			const auto destPath = fs::path(destProject) / relativePath;
-			fs::last_write_time(destPath, fs::last_write_time(latest.path));
-			const auto destMs = utils::time::toEpochMs(fs::last_write_time(destPath));
-			uint64_t syncTime = utils::time::nowEpochMs();
-			if (syncTime <= destMs) syncTime = destMs + 1;
-			for (const auto& projectFile : projectFiles)
-				if (projectFile.epochMs && syncTime <= *projectFile.epochMs) syncTime = *projectFile.epochMs + 1;
-			savedConfig.setSyncTime(relativePath, destProject, syncTime);
-			for (const auto& projectFile : projectFiles) savedConfig.setSyncTime(relativePath, projectFile.project, syncTime);
-		}
 	} // namespace detail
 
 	void run(const Config& config, SavedConfig& savedConfig)
@@ -735,7 +717,7 @@ namespace main_sync
 				std::cerr << "Failed to create " << destPath.string() << std::endl;
 				return false;
 			}
-			detail::stampCreatedFile(savedConfig, relativePath, destProject, projectFiles, latest);
+			fs::last_write_time(destPath, fs::last_write_time(latest.path));
 		}
 
 		savedConfig.projectToSyncList.insert(destProject);

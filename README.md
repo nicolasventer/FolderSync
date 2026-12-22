@@ -134,7 +134,7 @@ At the end, including after `q`, FolderSync prints `sync checked`, `newly synced
 
 `sync create {path}` reads `{path}` from the directory where you started the command, with the same local and global storage rules as `config --add`. It fails when `projectToSyncList` is empty, or when the path is already in that list. It creates the folder, writes files, then adds the folder to `projectToSyncList`.
 
-Only collected text files are considered, with the same `.gitignore` and `--ignore` rules as `sync run`. A file missing from at least one synced project is not created. A file present in every synced project is copied when every copy has the same content, otherwise it is written with `combineCommon`. See [`src/utils/diff/README.md`](src/utils/diff/README.md) for that merge. After a write, the latest source modification time is copied onto the new file, and `lastSyncTime` is set for the new folder and every synced project. A later `sync run` can still propose the skipped files.
+Only collected text files are considered, with the same `.gitignore` and `--ignore` rules as `sync run`. A file missing from at least one synced project is not created. A file present in every synced project is copied when every copy has the same content, otherwise it is written with `combineCommon`. See [`src/utils/diff/README.md`](src/utils/diff/README.md) for that merge. After a write, the latest source modification time is copied onto the new file. `lastSyncTime` is left unchanged. A later `sync run` can still propose the skipped files.
 
 ## Build
 

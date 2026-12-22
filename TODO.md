@@ -114,8 +114,7 @@ for each collected relative path
   present in every synced project, same content --> copy
   present in every synced project, contents differ --> write combineCommon
   after a write, copy the latest source mtime onto the new file
-  set lastSyncTime for the new folder and every synced project, strictly after that mtime
 add the new folder to projectToSyncList and write the config
 ```
 
-Skipped paths get no `lastSyncTime` on the new folder. A later `sync run` can still propose those missing files.
+`lastSyncTime` is left unchanged. A later `sync run` can still propose the skipped files.
