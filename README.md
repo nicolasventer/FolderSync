@@ -118,13 +118,13 @@ d: delete, c: create, n: do nothing, p: post-pone, o: open file, i: ignore, q: q
 
 - `c` on a diff accepts it. `c` on create copies the latest file. `c` on delete copies the latest file into the missing project that raised the delete proposal.
 - `d` on delete removes that existing copy. `d` on create switches to the delete proposal.
-- `n` on delete does nothing. `n` on create changes no files. Both store this project's `lastSyncTime`. That time stays newer than the existing file, so a later run asks to delete again until a copy is newer than the stored time or the path is ignored.
+- `n` on delete does nothing. `n` on create changes no files. A finished project that still lacks the file records the newest remaining copy's modification time. A later run asks nothing while that time still equals the newest copy. A later run asks to create when an existing copy is newer than that time, and asks to delete once when a previously synced file has disappeared and that delete has not been answered yet.
 - `p` leaves this project's `lastSyncTime` unchanged. The other projects for this path are still visited.
 - `o` runs the same diff again, or opens the file already on disk, then shows the same prompt.
 - `i` inserts the relative path into `pathToIgnoreList` and writes the config immediately. The rest of this path is skipped.
 - `q` stops the run. The log is still printed.
 
-When a project finishes with no `p` or `i`, its sync time is written and the config is saved.
+When a project finishes with no `p` or `i`, its sync time is written and the config is saved. A project that still has the file stores a time strictly after every current copy. A project that still lacks the file stores the newest remaining modification time.
 
 `--non-interactive` prints each diff command, `delete <path>`, or `create <source> -> <dest>` when it is found. Files stay unchanged, and no key is requested.
 

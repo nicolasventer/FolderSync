@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <limits>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -456,11 +457,58 @@ namespace main_sync
 			return bExistingCopyRemoved(relativePath, projectFiles) ? EAction::FinishPath : EAction::Continue;
 		}
 
-		static void markSynced(
-			const Config& config, SavedConfig& savedConfig, const std::string& relativePath, const std::string& project)
+		static std::optional<uint64_t> newestRemainingMs(
+			const std::string& relativePath, const std::vector<ProjectFile>& projectFiles)
 		{
-			savedConfig.setSyncTime(relativePath, project, utils::time::nowEpochMs());
+			namespace fs = std::filesystem;
+			std::optional<uint64_t> newest;
+			for (const auto& copy : projectFiles)
+			{
+				const auto path = fs::path(copy.project) / relativePath;
+				if (!fs::is_regular_file(path)) continue;
+				const auto epochMs = utils::time::toEpochMs(fs::last_write_time(path));
+				if (newest && !(*newest < epochMs)) continue;
+				newest = epochMs;
+			}
+			return newest;
+		}
+
+		static uint64_t coveringSyncTime(uint64_t newestMs)
+		{
+			const auto now = utils::time::nowEpochMs();
+			if (newestMs < now) return now;
+			if (newestMs == std::numeric_limits<uint64_t>::max()) return newestMs;
+			return newestMs + 1;
+		}
+
+		static void setProjectSyncTime(const Config& config,
+			SavedConfig& savedConfig,
+			const std::string& relativePath,
+			const std::string& project,
+			uint64_t timeMs)
+		{
+			savedConfig.setSyncTime(relativePath, project, timeMs);
 			writeSavedConfig(config, savedConfig, false);
+		}
+
+		// A project that still has the file stores a time strictly after every copy.
+		// A project that still lacks the file stores the newest mtime still on disk.
+		static void markSynced(const Config& config,
+			SavedConfig& savedConfig,
+			const std::string& relativePath,
+			const std::string& project,
+			const std::vector<ProjectFile>& projectFiles)
+		{
+			namespace fs = std::filesystem;
+			const auto newest = newestRemainingMs(relativePath, projectFiles);
+			if (fs::is_regular_file(fs::path(project) / relativePath))
+			{
+				const auto newestMs = newest ? *newest : utils::time::nowEpochMs();
+				setProjectSyncTime(config, savedConfig, relativePath, project, coveringSyncTime(newestMs));
+				return;
+			}
+			setProjectSyncTime(
+				config, savedConfig, relativePath, project, newest ? *newest : utils::time::nowEpochMs());
 		}
 
 		static void runFile(RunState& runState,
@@ -496,7 +544,8 @@ namespace main_sync
 				const auto step = consumeAction(action, runState, config, savedConfig, relativePath, bPostpone);
 				if (step != EStep::Continue) return;
 				if (bPostpone) bAnyPostpone = true;
-				else if (runState.bInteractive) markSynced(config, savedConfig, relativePath, projectFile.project);
+				else if (runState.bInteractive)
+					markSynced(config, savedConfig, relativePath, projectFile.project, projectFiles);
 				if (bFinishPath) break;
 			}
 

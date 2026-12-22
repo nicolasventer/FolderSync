@@ -57,7 +57,8 @@ for each relative path
     q --> stop, then print the log
     i --> ignore this path, write the config, newly synced
     p --> leave this project unmarked
-    c, d, n, or nothing to ask --> set lastSyncTime for this project, write the config
+    c, d, n, or nothing to ask, file still present --> set lastSyncTime to max(now, newest mtime + 1), write the config
+    c, d, n, file still absent --> set lastSyncTime to the newest remaining mtime, write the config
   every project skipped --> sync checked
   any p, or non-interactive with an uncovered project --> not synced
   otherwise --> newly synced
@@ -84,13 +85,13 @@ Delete prompt: `d: delete, c: create, n: do nothing, p: post-pone, o: open file,
 
 - `c` on create copies the latest file, creating parent directories. `c` on delete copies the latest file into the missing project that raised the delete proposal, then stops asking to delete the other copies for that missing project. The path walk continues so other missing projects can still be proposed.
 - `d` on delete removes that existing copy. `d` on create switches to the delete proposal and asks to delete each existing copy. If any of those copies is removed, the rest of this relative path is skipped so a later missing project is not offered a create from a file that was just removed.
-- `n` on delete does nothing. `n` on create changes no files. `n` still allows the sync mark. That mark is the current time, so a later run sees it as newer than the existing file and asks to delete again until a copy is newer than the stored time or the path is ignored.
+- `n` on delete does nothing. `n` on create changes no files. If the project still has no file, its sync time is the newest modification time of the copies still on disk. A later run asks nothing while that time equals the newest copy. A later run asks to create when an existing copy is newer, and asks to delete once when a previously synced file has disappeared and that delete has not been answered yet.
 - `p` is the same postpone as on a diff.
 - `o` opens the file already on disk (the copy that would be deleted, or the latest file that would be copied) and shows the same prompt again.
 - `i` is the same ignore as on a diff.
 - `q` is the same quit as on a diff.
 
-The sync time for a project is written as soon as that project finishes, when no answer for that project was `p` or `i`. A project with nothing to ask, and no `p` or `i`, is marked the same way as `c`, `d`, and `n`. A missing copy whose sync time already equals the latest copy is the exception: its stored time is left unchanged. Each `setSyncTime` is followed immediately by a write of the config.
+The sync time for a project is written as soon as that project finishes, when no answer for that project was `p` or `i`. A project that still has the file stores `max(now, newest mtime + 1)`. A project that still lacks the file stores the newest remaining modification time. A project with nothing to ask, and no `p` or `i`, is marked the same way as `c`, `d`, and `n`. A missing copy whose sync time already equals the latest copy is the exception: its stored time is left unchanged. Each `setSyncTime` is followed immediately by a write of the config.
 
 **Non-interactive** (`--non-interactive`). Print each diff command, `delete <path>`, or `create <source> -> <dest>` when it is found. Do not run the diff, do not copy or delete, and do not ask for a key. Those paths count as sync checked and not synced. A path whose projects are already covered by `lastSyncTime` still counts as sync checked only.
 
