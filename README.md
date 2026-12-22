@@ -81,13 +81,14 @@ create {path}           create a project from the synced projects
 
 `sync run` walks every collected relative path once. The latest copy is the existing file with the greatest modification time. A tie keeps the first project in `projectToSyncList` order.
 
-A project is skipped for a path when its stored `lastSyncTime` is newer than every existing copy and newer than the containing directory of every missing copy. Skipping a project requires a stored sync time.
+A project that still has the file is skipped for a path when its stored `lastSyncTime` is newer than every existing copy. A missing copy is not skipped. Skipping a project requires a stored sync time.
 
 For each remaining project:
 
 - An existing copy that is older than the latest copy, and whose bytes differ, opens a diff.
-- A missing copy whose containing directory is newer than the latest copy is treated as a deletion: each existing copy is proposed for delete.
-- A missing copy otherwise is treated as a creation: the latest file is proposed for copy into that project.
+- A missing copy with no `lastSyncTime`, or with a `lastSyncTime` older than the latest copy, is a creation: the latest file is proposed for copy into that project.
+- A missing copy whose `lastSyncTime` is newer than the latest copy is a deletion: each existing copy is proposed for delete.
+- A missing copy whose `lastSyncTime` equals the latest copy is left unchanged.
 
 `sync run` passes the latest copy as `$1` / `$file` and the older copy as `$2` / `$otherFile`. For projects `left` and `right`, with `left/file.cpp` newer:
 
@@ -117,7 +118,7 @@ d: delete, c: create, n: do nothing, p: post-pone, o: open file, i: ignore, q: q
 
 - `c` on a diff accepts it. `c` on create copies the latest file. `c` on delete copies the latest file into the missing project that raised the delete proposal.
 - `d` on delete removes that existing copy. `d` on create switches to the delete proposal.
-- `n` on delete does nothing. `n` on create writes an empty file at the destination and deletes it, so the parent directory's modification time changes.
+- `n` on delete does nothing. `n` on create changes no files. Both store this project's `lastSyncTime`. That time stays newer than the existing file, so a later run asks to delete again until a copy is newer than the stored time or the path is ignored.
 - `p` leaves this project's `lastSyncTime` unchanged. The other projects for this path are still visited.
 - `o` runs the same diff again, or opens the file already on disk, then shows the same prompt.
 - `i` inserts the relative path into `pathToIgnoreList` and writes the config immediately. The rest of this path is skipped.
