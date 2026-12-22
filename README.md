@@ -4,7 +4,7 @@
 
 ## Config
 
-Config is JSON. The saved fields are `editorCommand`, `diffCommand`, `projectToSyncList`, `pathToIgnoreList`, and `lastSyncTimeMap`. `lastSyncTimeMap` stores one Unix-epoch millisecond time per relative path and project.
+Config is JSON. The saved fields are `editorCommand`, `diffCommand`, `projectToSyncList`, `pathToIgnoreList`, and `lastSyncTimeMap`. `lastSyncTimeMap` stores one `SyncData` per relative path: `lastSyncTime` is a Unix-epoch millisecond timestamp, and `projectList` is the projects that were synced for that path.
 
 - `.folder_sync_config.json` in the current working directory (local)
 - `.folder_sync_config.json` in the home directory (global)
@@ -81,7 +81,7 @@ create {path}           create a project from the synced projects
 
 `sync run` walks every collected relative path once. The latest copy is the existing file with the greatest modification time. A tie keeps the first project in `projectToSyncList` order.
 
-A project that still has the file is skipped for a path when its stored `lastSyncTime` is newer than every existing copy. A missing copy is not skipped. Skipping a project requires a stored sync time.
+A project that still has the file is skipped for a path when that project is in `projectList` and `lastSyncTime` is newer than that copy's file time. Content and the other copies are not part of that check. A missing copy is not skipped by file time. Skipping a project requires a stored sync time for that project.
 
 For each remaining project:
 
@@ -118,13 +118,13 @@ d: delete, c: create, n: do nothing, p: post-pone, o: open file, i: ignore, q: q
 
 - `c` on a diff accepts it. `c` on create copies the latest file. `c` on delete copies the latest file into the missing project that raised the delete proposal.
 - `d` on delete removes that existing copy. `d` on create switches to the delete proposal.
-- `n` on delete does nothing. `n` on create changes no files. A finished project that still lacks the file records the newest remaining copy's modification time. A later run asks nothing while that time still equals the newest copy. A later run asks to create when an existing copy is newer than that time, and asks to delete once when a previously synced file has disappeared and that delete has not been answered yet.
-- `p` leaves this project's `lastSyncTime` unchanged. The other projects for this path are still visited.
+- `n` on delete does nothing. `n` on create changes no files. A later run asks nothing for a missing copy while `lastSyncTime` still equals the newest copy. A later run asks to create when an existing copy is newer than that time, and asks to delete once when a previously synced file has disappeared and that delete has not been answered yet.
+- `p` leaves this project out of `projectList`. The other projects for this path are still visited.
 - `o` runs the same diff again, or opens the file already on disk, then shows the same prompt.
 - `i` inserts the relative path into `pathToIgnoreList` and writes the config immediately. The rest of this path is skipped.
 - `q` stops the run. The log is still printed.
 
-When a project finishes with no `p` or `i`, its sync time is written and the config is saved. A project that still has the file stores a time strictly after every current copy. A project that still lacks the file stores the newest remaining modification time.
+`lastSyncTimeMap` is not written while the projects of a file are being checked. After that file walk, if the run is interactive and the path was not ignored or quit, FolderSync stores `lastSyncTime` as the current timestamp and `projectList` as the projects that were not postponed, then saves the config once.
 
 `--non-interactive` prints each diff command, `delete <path>`, or `create <source> -> <dest>` when it is found. Files stay unchanged, and no key is requested.
 

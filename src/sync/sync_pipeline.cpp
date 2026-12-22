@@ -13,7 +13,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
-#include <limits>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -326,21 +325,6 @@ namespace main_sync
 			writeSavedConfig(config, savedConfig, false);
 		}
 
-		static bool bProjectCovered(const SavedConfig& savedConfig,
-			const std::string& relativePath,
-			const std::string& project,
-			const std::vector<ProjectFile>& projectFiles)
-		{
-			const auto syncTime = savedConfig.findSyncTime(relativePath, project);
-			if (!syncTime) return false;
-			for (const auto& projectFile : projectFiles)
-			{
-				if (!projectFile.epochMs) continue;
-				if (!(*syncTime > *projectFile.epochMs)) return false;
-			}
-			return true;
-		}
-
 		static LatestCopy findLatest(const std::string& relativePath, const std::vector<ProjectFile>& projectFiles)
 		{
 			namespace fs = std::filesystem;
@@ -457,60 +441,6 @@ namespace main_sync
 			return bExistingCopyRemoved(relativePath, projectFiles) ? EAction::FinishPath : EAction::Continue;
 		}
 
-		static std::optional<uint64_t> newestRemainingMs(
-			const std::string& relativePath, const std::vector<ProjectFile>& projectFiles)
-		{
-			namespace fs = std::filesystem;
-			std::optional<uint64_t> newest;
-			for (const auto& copy : projectFiles)
-			{
-				const auto path = fs::path(copy.project) / relativePath;
-				if (!fs::is_regular_file(path)) continue;
-				const auto epochMs = utils::time::toEpochMs(fs::last_write_time(path));
-				if (newest && !(*newest < epochMs)) continue;
-				newest = epochMs;
-			}
-			return newest;
-		}
-
-		static uint64_t coveringSyncTime(uint64_t newestMs)
-		{
-			const auto now = utils::time::nowEpochMs();
-			if (newestMs < now) return now;
-			if (newestMs == std::numeric_limits<uint64_t>::max()) return newestMs;
-			return newestMs + 1;
-		}
-
-		static void setProjectSyncTime(const Config& config,
-			SavedConfig& savedConfig,
-			const std::string& relativePath,
-			const std::string& project,
-			uint64_t timeMs)
-		{
-			savedConfig.setSyncTime(relativePath, project, timeMs);
-			writeSavedConfig(config, savedConfig, false);
-		}
-
-		// A project that still has the file stores a time strictly after every copy.
-		// A project that still lacks the file stores the newest mtime still on disk.
-		static void markSynced(const Config& config,
-			SavedConfig& savedConfig,
-			const std::string& relativePath,
-			const std::string& project,
-			const std::vector<ProjectFile>& projectFiles)
-		{
-			namespace fs = std::filesystem;
-			const auto newest = newestRemainingMs(relativePath, projectFiles);
-			if (fs::is_regular_file(fs::path(project) / relativePath))
-			{
-				const auto newestMs = newest ? *newest : utils::time::nowEpochMs();
-				setProjectSyncTime(config, savedConfig, relativePath, project, coveringSyncTime(newestMs));
-				return;
-			}
-			setProjectSyncTime(
-				config, savedConfig, relativePath, project, newest ? *newest : utils::time::nowEpochMs());
-		}
-
 		static void runFile(RunState& runState,
 			const Config& config,
 			SavedConfig& savedConfig,
@@ -521,19 +451,24 @@ namespace main_sync
 		{
 			const auto latest = findLatest(relativePath, projectFiles);
 			bool bAnyPostpone = false;
-			bool bAnyUncovered = false;
+			bool bAnyUnsynced = false;
 			bool bFinishPath = false;
 			std::set<std::string> askedProjects;
+			std::set<std::string> syncedProjects;
 			for (const auto& projectFile : projectFiles)
 			{
-				if (projectFile.epochMs && bProjectCovered(savedConfig, relativePath, projectFile.project, projectFiles))
-					continue;
-				if (!projectFile.epochMs && latest.bFound)
+				const auto syncTime = savedConfig.findSyncTime(relativePath, projectFile.project);
+				if (projectFile.epochMs && syncTime && *syncTime > *projectFile.epochMs)
 				{
-					const auto syncTime = savedConfig.findSyncTime(relativePath, projectFile.project);
-					if (syncTime && *syncTime == latest.epochMs) continue;
+					syncedProjects.insert(projectFile.project);
+					continue;
 				}
-				bAnyUncovered = true;
+				if (!projectFile.epochMs && latest.bFound && syncTime && *syncTime == latest.epochMs)
+				{
+					syncedProjects.insert(projectFile.project);
+					continue;
+				}
+				bAnyUnsynced = true;
 				bool bPostpone = false;
 				const auto action
 					= projectFile.epochMs
@@ -544,13 +479,18 @@ namespace main_sync
 				const auto step = consumeAction(action, runState, config, savedConfig, relativePath, bPostpone);
 				if (step != EStep::Continue) return;
 				if (bPostpone) bAnyPostpone = true;
-				else if (runState.bInteractive)
-					markSynced(config, savedConfig, relativePath, projectFile.project, projectFiles);
+				else syncedProjects.insert(projectFile.project);
 				if (bFinishPath) break;
 			}
 
+			if (runState.bInteractive)
+			{
+				savedConfig.setSyncTime(relativePath, syncedProjects);
+				writeSavedConfig(config, savedConfig, false);
+			}
+
 			++runState.syncCountTrack.syncChecked;
-			if (!bAnyUncovered) return;
+			if (!bAnyUnsynced) return;
 			if (!runState.bInteractive || bAnyPostpone)
 			{
 				++runState.syncCountTrack.notSynced;
