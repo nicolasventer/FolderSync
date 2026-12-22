@@ -9,6 +9,8 @@ std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode);
 
 std::filesystem::path getConfigPath(bool bGlobal);
 
+std::filesystem::path resolveConfigPath(bool bLocal, bool& bGlobal);
+
 void editConfig(const Config& config);
 
 std::optional<SavedConfig> readConfig(bool bLocal, bool& outbGlobal);

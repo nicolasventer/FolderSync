@@ -51,7 +51,7 @@ folder_sync --local sync create my_new_project
 --diff {command}        diff command
 ```
 
-`edit` opens `.folder_sync_config.json`. If the file does not exist, it is created first.
+`edit` opens the resolved `.folder_sync_config.json`: the local file when it exists, otherwise the global file when it exists, otherwise the local file. `--local` and `--global` force that file. If the resolved file does not exist, it is created first.
 
 ### `config`
 

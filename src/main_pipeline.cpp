@@ -84,11 +84,11 @@ std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode)
 								 "list files not yet synced")
 						   | lyra::help(config.sync.status.bShowHelp);
 
-	auto syncCreateCommand = lyra::command("create", [&](const lyra::group&) { config.sync.command = ESyncCommand::Create; })(
-								 "create a project from the synced projects")
-						   | lyra::help(config.sync.create.bShowHelp)
-						   | lyra::arg(config.sync.create.projectPath, "path")
-								 .required()("folder to create from the synced projects");
+	auto syncCreateCommand
+		= lyra::command("create", [&](const lyra::group&) { config.sync.command = ESyncCommand::Create; })(
+			  "create a project from the synced projects")
+		| lyra::help(config.sync.create.bShowHelp)
+		| lyra::arg(config.sync.create.projectPath, "path").required()("folder to create from the synced projects");
 
 	syncSubcommands |= syncRunCommand;
 	syncSubcommands |= syncStatusCommand;
@@ -179,11 +179,24 @@ std::filesystem::path getConfigPath(bool bGlobal)
 	return bGlobal ? globalConfigPath : localConfigPath;
 }
 
+std::filesystem::path resolveConfigPath(bool bLocal, bool& bGlobal)
+{
+	namespace fs = std::filesystem;
+
+	fs::path globalConfigPath = getConfigPath(true);
+	fs::path localConfigPath = getConfigPath(false);
+	if (bGlobal) return globalConfigPath;
+	if (bLocal || fs::exists(localConfigPath) || !fs::exists(globalConfigPath)) return localConfigPath;
+	bGlobal = true;
+	return globalConfigPath;
+}
+
 void editConfig(const Config& config)
 {
 	namespace fs = std::filesystem;
 
-	const auto configPath = getConfigPath(config.bGlobal);
+	bool bGlobal = config.bGlobal;
+	const auto configPath = resolveConfigPath(config.bLocal, bGlobal);
 	if (!fs::exists(configPath))
 	{
 		SavedConfig savedConfig;
@@ -200,14 +213,7 @@ std::optional<SavedConfig> readConfig(bool bLocal, bool& outbGlobal)
 {
 	namespace fs = std::filesystem;
 
-	const fs::path globalConfigPath = getConfigPath(true);
-	const fs::path localConfigPath = getConfigPath(false);
-	fs::path configPath = bLocal || !outbGlobal ? localConfigPath : globalConfigPath;
-	if (!fs::exists(configPath) && !bLocal && fs::exists(globalConfigPath))
-	{
-		configPath = globalConfigPath;
-		outbGlobal = true;
-	}
+	const fs::path configPath = resolveConfigPath(bLocal, outbGlobal);
 
 	SavedConfig savedConfig;
 	if (fs::exists(configPath))
