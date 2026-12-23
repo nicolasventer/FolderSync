@@ -79,18 +79,18 @@ create {path}           create a project from the synced projects
 
 ## Sync run
 
-`sync run` walks every collected relative path once. The latest copy is the existing file with the greatest modification time. A tie keeps the first project in `projectToSyncList` order.
+`sync run` walks every collected relative path once. The latest copy is the newest existing file among projects already in that path's `projectList`. If no already synced project still has the file, the latest copy is the newest file among every project. A tie keeps the first project in `projectToSyncList` order.
 
 A project that still has the file is skipped for a path when that project is in `projectList` and `lastSyncTime` is newer than that copy's file time. Content and the other copies are not part of that check. A missing copy is not skipped by file time. Skipping a project requires a stored sync time for that project.
 
 For each remaining project:
 
-- An existing copy that is older than the latest copy, and whose bytes differ, opens a diff.
+- An existing copy whose bytes differ from the latest copy opens a diff. That includes a newer copy from a project that is not in `projectList`.
 - A missing copy with no `lastSyncTime`, or with a `lastSyncTime` older than the latest copy, is a creation: the latest file is proposed for copy into that project.
 - A missing copy whose `lastSyncTime` is newer than the latest copy is a deletion: each existing copy is proposed for delete.
 - A missing copy whose `lastSyncTime` equals the latest copy is left unchanged.
 
-`sync run` passes the latest copy as `$1` / `$file` and the older copy as `$2` / `$otherFile`. For projects `left` and `right`, with `left/file.cpp` newer:
+`sync run` passes the latest copy as `$1` / `$file` and the other copy as `$2` / `$otherFile`. The other copy may be newer than latest. For projects `left` and `right`, with `left/file.cpp` chosen as latest:
 
 ```text
 code --diff "left/file.cpp" "right/file.cpp"
@@ -134,7 +134,7 @@ At the end, including after `q`, FolderSync prints `sync checked`, `newly synced
 
 `sync create {path}` reads `{path}` from the directory where you started the command, with the same local and global storage rules as `config --add`. It fails when `projectToSyncList` is empty, or when the path is already in that list. It creates the folder, writes files, then adds the folder to `projectToSyncList`.
 
-Only collected text files are considered, with the same `.gitignore` and `--ignore` rules as `sync run`. A file missing from at least one synced project is not created. A file present in every synced project is copied when every copy has the same content, otherwise it is written with `combineCommon`. See [`src/utils/diff/README.md`](src/utils/diff/README.md) for that merge. After a write, the latest source modification time is copied onto the new file. `lastSyncTime` is left unchanged. A later `sync run` can still propose the skipped files.
+Only collected text files are considered, with the same `.gitignore` and `--ignore` rules as `sync run`. A file missing from at least one synced project is not created. A file present in every synced project is copied when every copy has the same content, otherwise it is written with `combineCommon`. See [`src/utils/diff/README.md`](src/utils/diff/README.md) for that merge. After a write, the latest source modification time is copied onto the new file, using the same synced-first latest copy as `sync run`. `lastSyncTime` is left unchanged. A later `sync run` can still propose the skipped files.
 
 ## Build
 

@@ -47,10 +47,11 @@ for each relative path
   for each project
     record the file mtime, or absent when the file is missing
 for each relative path
-  latest = the copy with the greatest mtime
+  latest = newest copy among projects in projectList that still have the file
+  if no such copy, latest = newest copy among all projects
   for each project
     present, project in projectList, lastSyncTime newer than this copy's file time --> skip this project
-    present, older than latest, contents differ --> diff
+    present, not latest, contents differ --> diff
     absent, no lastSyncTime or lastSyncTime older than latest --> create from latest
     absent, lastSyncTime newer than latest --> delete the existing copies
     absent, lastSyncTime equal to latest --> leave the sync time
@@ -65,9 +66,9 @@ for each relative path
 print sync checked, newly synced, not synced
 ```
 
-The latest copy is the existing file with the greatest modification time. A tie keeps the first project in `projectToSyncList` order. A diff is raised on a copy whose time is strictly older than that latest copy and whose bytes differ. The saved command is expanded in one scan: `$editor` is the editor, `$1` and `$file` are the older path, `$2` and `$otherFile` are the latest path. Substituted paths are double-quoted.
+The latest copy is the newest existing file among projects already in that path's `projectList`. If no already synced project still has the file, the latest copy is the newest file among every project. A tie keeps the first project in `projectToSyncList` order. A diff is raised on a present copy that is not the latest path and whose bytes differ, including a newer copy from a project that is not in `projectList`. The saved command is expanded in one scan: `$editor` is the editor, `$1` and `$file` are the latest path, `$2` and `$otherFile` are the other path. Substituted paths are double-quoted.
 
-A project that still has the file is skipped when that project is in `projectList` and its stored `lastSyncTime` is strictly newer than that copy's file time. Content and the other copies are not part of that check. A missing copy is not skipped by file time. A project with no stored sync time is not skipped. Latest is still taken from every project, including skipped ones. A path whose projects are all skipped, or whose missing copies already have a sync time equal to the latest copy, counts as sync checked.
+A project that still has the file is skipped when that project is in `projectList` and its stored `lastSyncTime` is strictly newer than that copy's file time. Content and the other copies are not part of that check. A missing copy is not skipped by file time. A project with no stored sync time is not skipped. Latest still includes skipped copies when those projects are in `projectList`. A path whose projects are all skipped, or whose missing copies already have a sync time equal to the latest copy, counts as sync checked.
 
 **Interactive diff.** Print the command and run it, then show `c: continue, p: post-pone, o: open diff, i: ignore, q: quit`.
 
@@ -114,7 +115,7 @@ for each collected relative path
   missing in at least one synced project --> skip
   present in every synced project, same content --> copy
   present in every synced project, contents differ --> write combineCommon
-  after a write, copy the latest source mtime onto the new file
+  after a write, copy the latest source mtime onto the new file, using the same synced-first latest copy as sync run
 add the new folder to projectToSyncList and write the config
 ```
 

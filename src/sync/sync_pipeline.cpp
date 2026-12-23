@@ -325,18 +325,27 @@ namespace main_sync
 			writeSavedConfig(config, savedConfig, false);
 		}
 
-		static LatestCopy findLatest(const std::string& relativePath, const std::vector<ProjectFile>& projectFiles)
+		static LatestCopy findLatest(
+			const std::string& relativePath, const std::vector<ProjectFile>& projectFiles, const SavedConfig& savedConfig)
 		{
 			namespace fs = std::filesystem;
+
 			LatestCopy latest;
+
+			const auto pathIt = savedConfig.lastSyncTimeMap.find(relativePath);
+			const auto* syncedProjects = pathIt == savedConfig.lastSyncTimeMap.end() ? nullptr : &pathIt->second.projectList;
+			const bool bSyncedOnly = syncedProjects != nullptr && !syncedProjects->empty();
+
 			for (const auto& projectFile : projectFiles)
 			{
 				if (!projectFile.epochMs) continue;
+				if (bSyncedOnly && !syncedProjects->contains(projectFile.project)) continue;
 				if (latest.bFound && !(*projectFile.epochMs > latest.epochMs)) continue;
 				latest.bFound = true;
 				latest.epochMs = *projectFile.epochMs;
 				latest.path = fs::path(projectFile.project) / relativePath;
 			}
+
 			return latest;
 		}
 
@@ -374,8 +383,9 @@ namespace main_sync
 			const LatestCopy& latest)
 		{
 			namespace fs = std::filesystem;
-			if (!projectFile.epochMs || !latest.bFound || !(*projectFile.epochMs < latest.epochMs)) return EAction::Continue;
+			if (!projectFile.epochMs || !latest.bFound) return EAction::Continue;
 			const auto path = fs::path(projectFile.project) / relativePath;
+			if (path == latest.path) return EAction::Continue;
 			if (!fs::is_regular_file(path) || utils::file::contentsEqual(path, latest.path)) return EAction::Continue;
 			return handleDiff(runState, editor, diffCommand, path, latest.path);
 		}
@@ -449,7 +459,7 @@ namespace main_sync
 			const std::string& relativePath,
 			const std::vector<ProjectFile>& projectFiles)
 		{
-			const auto latest = findLatest(relativePath, projectFiles);
+			const auto latest = findLatest(relativePath, projectFiles, savedConfig);
 			bool bAnyPostpone = false;
 			bool bAnyUnsynced = false;
 			bool bFinishPath = false;
@@ -700,7 +710,7 @@ namespace main_sync
 				++combined;
 			}
 
-			const auto latest = detail::findLatest(relativePath, projectFiles);
+			const auto latest = detail::findLatest(relativePath, projectFiles, savedConfig);
 			if (!latest.bFound || !fs::is_regular_file(destPath))
 			{
 				std::cerr << "Failed to create " << destPath.string() << std::endl;
