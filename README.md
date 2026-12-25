@@ -79,18 +79,18 @@ create {path}           create a project from the synced projects
 
 ## Sync run
 
-`sync run` walks every collected relative path once. The latest copy is the newest existing file among projects already in that path's `projectList`. If no already synced project still has the file, the latest copy is the newest file among every project. A tie keeps the first project in `projectToSyncList` order.
+`sync run` walks every collected relative path once. The reference file is the newest existing file among projects already in that path's `projectList`. If no already synced project still has the file, the reference file is the newest file among every project. A tie keeps the first project in `projectToSyncList` order. The latest epoch is the newest existing mtime among every project, including projects that are not in `projectList`.
 
-A project that still has the file is skipped for a path when that project is in `projectList` and `lastSyncTime` is newer than that copy's file time. Content and the other copies are not part of that check. A missing copy is not skipped by file time. Skipping a project requires a stored sync time for that project.
+When `SyncData` exists and `lastSyncTime` is newer than that latest epoch, the copies are unchanged since the last sync. A project is skipped when it is in that path's `projectList` and `lastSyncTime` is newer than the latest epoch. A newer copy causes already synced projects to be visited again. A project with no stored `SyncData`, or a project that is not in `projectList`, is visited.
 
 For each remaining project:
 
-- An existing copy whose bytes differ from the latest copy opens a diff. That includes a newer copy from a project that is not in `projectList`.
-- A missing copy with no `lastSyncTime`, or with a `lastSyncTime` older than the latest copy, is a creation: the latest file is proposed for copy into that project.
-- A missing copy whose `lastSyncTime` is newer than the latest copy is a deletion: each existing copy is proposed for delete.
-- A missing copy whose `lastSyncTime` equals the latest copy is left unchanged.
+- An existing copy whose bytes differ from the reference file opens a diff. That includes a newer copy from a project that is not in `projectList`.
+- A missing copy with no `lastSyncTime`, or with a `lastSyncTime` older than the reference file, is a creation: the reference file is proposed for copy into that project.
+- A missing copy whose `lastSyncTime` is newer than the reference file is a deletion: each existing copy is proposed for delete.
+- A missing copy whose `lastSyncTime` equals the reference file is left unchanged.
 
-`sync run` passes the latest copy as `$1` / `$file` and the other copy as `$2` / `$otherFile`. The other copy may be newer than latest. For projects `left` and `right`, with `left/file.cpp` chosen as latest:
+`sync run` passes the reference file as `$1` / `$file` and the other copy as `$2` / `$otherFile`. The other copy may be newer than the reference file. For projects `left` and `right`, with `left/file.cpp` chosen as the reference file:
 
 ```text
 code --diff "left/file.cpp" "right/file.cpp"
@@ -116,9 +116,9 @@ Delete:
 d: delete, c: create, n: do nothing, p: post-pone, o: open file, i: ignore, q: quit
 ```
 
-- `c` on a diff accepts it. `c` on create copies the latest file. `c` on delete copies the latest file into the missing project that raised the delete proposal.
+- `c` on a diff accepts it. `c` on create copies the reference file. `c` on delete copies the reference file into the missing project that raised the delete proposal.
 - `d` on delete removes that existing copy. `d` on create switches to the delete proposal.
-- `n` on delete does nothing. `n` on create changes no files. A later run asks nothing for a missing copy while `lastSyncTime` still equals the newest copy. A later run asks to create when an existing copy is newer than that time, and asks to delete once when a previously synced file has disappeared and that delete has not been answered yet.
+- `n` on delete does nothing. `n` on create changes no files. A later run skips a project that is in `projectList` while `lastSyncTime` is newer than the latest epoch, including a missing copy after `n`.
 - `p` leaves this project out of `projectList`. The other projects for this path are still visited.
 - `o` runs the same diff again, or opens the file already on disk, then shows the same prompt.
 - `i` inserts the relative path into `pathToIgnoreList` and writes the config immediately. The rest of this path is skipped.
@@ -134,7 +134,7 @@ At the end, including after `q`, FolderSync prints `sync checked`, `newly synced
 
 `sync create {path}` reads `{path}` from the directory where you started the command, with the same local and global storage rules as `config --add`. It fails when `projectToSyncList` is empty, or when the path is already in that list. It creates the folder, writes files, then adds the folder to `projectToSyncList`.
 
-Only collected text files are considered, with the same `.gitignore` and `--ignore` rules as `sync run`. A file missing from at least one synced project is not created. A file present in every synced project is copied when every copy has the same content, otherwise it is written with `combineCommon`. See [`src/utils/diff/README.md`](src/utils/diff/README.md) for that merge. After a write, the latest source modification time is copied onto the new file, using the same synced-first latest copy as `sync run`. `lastSyncTime` is left unchanged. A later `sync run` can still propose the skipped files.
+Only collected text files are considered, with the same `.gitignore` and `--ignore` rules as `sync run`. A file missing from at least one synced project is not created. A file present in every synced project is copied when every copy has the same content, otherwise it is written with `combineCommon`. See [`src/utils/diff/README.md`](src/utils/diff/README.md) for that merge. After a write, the reference file modification time is copied onto the new file, using the same synced-first reference file as `sync run`. `lastSyncTime` is left unchanged. A later `sync run` can still propose the skipped files.
 
 ## Build
 

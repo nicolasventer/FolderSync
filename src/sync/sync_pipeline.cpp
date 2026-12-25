@@ -80,7 +80,7 @@ namespace main_sync
 				StopRun
 			};
 
-			struct LatestCopy
+			struct ReferenceFile
 			{
 				std::filesystem::path path;
 				uint64_t epochMs = 0;
@@ -325,28 +325,40 @@ namespace main_sync
 			writeSavedConfig(config, savedConfig, false);
 		}
 
-		static LatestCopy findLatest(
+		static ReferenceFile getReferenceFile(
 			const std::string& relativePath, const std::vector<ProjectFile>& projectFiles, const SavedConfig& savedConfig)
 		{
 			namespace fs = std::filesystem;
 
-			LatestCopy latest;
+			ReferenceFile referenceFile;
 
-			const auto pathIt = savedConfig.lastSyncTimeMap.find(relativePath);
-			const auto* syncedProjects = pathIt == savedConfig.lastSyncTimeMap.end() ? nullptr : &pathIt->second.projectList;
+			const auto* syncData = savedConfig.findSyncData(relativePath);
+			const auto* syncedProjects = syncData == nullptr ? nullptr : &syncData->projectList;
 			const bool bSyncedOnly = syncedProjects != nullptr && !syncedProjects->empty();
 
 			for (const auto& projectFile : projectFiles)
 			{
 				if (!projectFile.epochMs) continue;
 				if (bSyncedOnly && !syncedProjects->contains(projectFile.project)) continue;
-				if (latest.bFound && !(*projectFile.epochMs > latest.epochMs)) continue;
-				latest.bFound = true;
-				latest.epochMs = *projectFile.epochMs;
-				latest.path = fs::path(projectFile.project) / relativePath;
+				if (referenceFile.bFound && !(*projectFile.epochMs > referenceFile.epochMs)) continue;
+				referenceFile.bFound = true;
+				referenceFile.epochMs = *projectFile.epochMs;
+				referenceFile.path = fs::path(projectFile.project) / relativePath;
 			}
 
-			return latest;
+			return referenceFile;
+		}
+
+		static std::optional<uint64_t> getLatestEpoch(const std::vector<ProjectFile>& projectFiles)
+		{
+			std::optional<uint64_t> latestEpoch;
+			for (const auto& projectFile : projectFiles)
+			{
+				if (!projectFile.epochMs) continue;
+				if (latestEpoch && !(*projectFile.epochMs > *latestEpoch)) continue;
+				latestEpoch = projectFile.epochMs;
+			}
+			return latestEpoch;
 		}
 
 		static EStep consumeAction(EAction action,
@@ -380,14 +392,14 @@ namespace main_sync
 			const std::string& diffCommand,
 			const std::string& relativePath,
 			const ProjectFile& projectFile,
-			const LatestCopy& latest)
+			const ReferenceFile& referenceFile)
 		{
 			namespace fs = std::filesystem;
-			if (!projectFile.epochMs || !latest.bFound) return EAction::Continue;
+			if (!projectFile.epochMs || !referenceFile.bFound) return EAction::Continue;
 			const auto path = fs::path(projectFile.project) / relativePath;
-			if (path == latest.path) return EAction::Continue;
-			if (!fs::is_regular_file(path) || utils::file::contentsEqual(path, latest.path)) return EAction::Continue;
-			return handleDiff(runState, editor, diffCommand, path, latest.path);
+			if (path == referenceFile.path) return EAction::Continue;
+			if (!fs::is_regular_file(path) || utils::file::contentsEqual(path, referenceFile.path)) return EAction::Continue;
+			return handleDiff(runState, editor, diffCommand, path, referenceFile.path);
 		}
 
 		static bool bExistingCopyRemoved(const std::string& relativePath, const std::vector<ProjectFile>& projectFiles)
@@ -405,7 +417,7 @@ namespace main_sync
 			const std::string& editor,
 			const std::string& relativePath,
 			const std::vector<ProjectFile>& projectFiles,
-			const LatestCopy& latest,
+			const ReferenceFile& referenceFile,
 			const std::filesystem::path& dest,
 			std::set<std::string>& askedProjects)
 		{
@@ -416,7 +428,7 @@ namespace main_sync
 				if (!copy.epochMs || !askedProjects.insert(copy.project).second) continue;
 				const auto path = fs::path(copy.project) / relativePath;
 				if (!fs::is_regular_file(path)) continue;
-				const auto action = handleDeletion(runState, editor, path, latest.path, dest);
+				const auto action = handleDeletion(runState, editor, path, referenceFile.path, dest);
 				if (action == EAction::Quit || action == EAction::Ignore || action == EAction::Create) return action;
 				if (action == EAction::Postpone) bPostpone = true;
 			}
@@ -429,22 +441,23 @@ namespace main_sync
 			const std::string& relativePath,
 			const ProjectFile& projectFile,
 			const std::vector<ProjectFile>& projectFiles,
-			const LatestCopy& latest,
+			const ReferenceFile& referenceFile,
 			std::set<std::string>& askedProjects)
 		{
 			namespace fs = std::filesystem;
-			if (!latest.bFound) return EAction::Continue;
+			if (!referenceFile.bFound) return EAction::Continue;
 			const auto dest = fs::path(projectFile.project) / relativePath;
 			const auto syncTime = savedConfig.findSyncTime(relativePath, projectFile.project);
-			if (syncTime && *syncTime > latest.epochMs)
+			if (syncTime && *syncTime > referenceFile.epochMs)
 			{
-				const auto action = askDeletes(runState, editor, relativePath, projectFiles, latest, dest, askedProjects);
+				const auto action = askDeletes(runState, editor, relativePath, projectFiles, referenceFile, dest, askedProjects);
 				if (action == EAction::Create) return EAction::Continue;
 				return action;
 			}
-			const auto action = handleCreation(runState, editor, latest.path, dest);
+			const auto action = handleCreation(runState, editor, referenceFile.path, dest);
 			if (action != EAction::Delete) return action;
-			const auto deleteAction = askDeletes(runState, editor, relativePath, projectFiles, latest, dest, askedProjects);
+			const auto deleteAction
+				= askDeletes(runState, editor, relativePath, projectFiles, referenceFile, dest, askedProjects);
 			if (deleteAction == EAction::Quit || deleteAction == EAction::Ignore || deleteAction == EAction::Postpone
 				|| deleteAction == EAction::Create)
 				return deleteAction == EAction::Create ? EAction::Continue : deleteAction;
@@ -459,32 +472,34 @@ namespace main_sync
 			const std::string& relativePath,
 			const std::vector<ProjectFile>& projectFiles)
 		{
-			const auto latest = findLatest(relativePath, projectFiles, savedConfig);
+			const auto referenceFile = getReferenceFile(relativePath, projectFiles, savedConfig);
+			const auto latestEpoch = getLatestEpoch(projectFiles);
+			const auto* syncData = savedConfig.findSyncData(relativePath);
 			bool bAnyPostpone = false;
 			bool bAnyUnsynced = false;
 			bool bFinishPath = false;
 			std::set<std::string> askedProjects;
 			std::set<std::string> syncedProjects;
+			const bool bCopiesUnchangedSinceSync = syncData != nullptr && latestEpoch && syncData->lastSyncTime > *latestEpoch;
 			for (const auto& projectFile : projectFiles)
 			{
-				const auto syncTime = savedConfig.findSyncTime(relativePath, projectFile.project);
-				if (projectFile.epochMs && syncTime && *syncTime > *projectFile.epochMs)
-				{
-					syncedProjects.insert(projectFile.project);
-					continue;
-				}
-				if (!projectFile.epochMs && latest.bFound && syncTime && *syncTime == latest.epochMs)
+				if (bCopiesUnchangedSinceSync && syncData->projectList.contains(projectFile.project))
 				{
 					syncedProjects.insert(projectFile.project);
 					continue;
 				}
 				bAnyUnsynced = true;
 				bool bPostpone = false;
-				const auto action
-					= projectFile.epochMs
-						? processExisting(runState, editor, diffCommand, relativePath, projectFile, latest)
-						: processMissing(
-							  runState, savedConfig, editor, relativePath, projectFile, projectFiles, latest, askedProjects);
+				const auto action = projectFile.epochMs
+									  ? processExisting(runState, editor, diffCommand, relativePath, projectFile, referenceFile)
+									  : processMissing(runState,
+											savedConfig,
+											editor,
+											relativePath,
+											projectFile,
+											projectFiles,
+											referenceFile,
+											askedProjects);
 				if (action == EAction::FinishPath) bFinishPath = true;
 				const auto step = consumeAction(action, runState, config, savedConfig, relativePath, bPostpone);
 				if (step != EStep::Continue) return;
@@ -710,13 +725,13 @@ namespace main_sync
 				++combined;
 			}
 
-			const auto latest = detail::findLatest(relativePath, projectFiles, savedConfig);
-			if (!latest.bFound || !fs::is_regular_file(destPath))
+			const auto referenceFile = detail::getReferenceFile(relativePath, projectFiles, savedConfig);
+			if (!referenceFile.bFound || !fs::is_regular_file(destPath))
 			{
 				std::cerr << "Failed to create " << destPath.string() << std::endl;
 				return false;
 			}
-			fs::last_write_time(destPath, fs::last_write_time(latest.path));
+			fs::last_write_time(destPath, fs::last_write_time(referenceFile.path));
 		}
 
 		savedConfig.projectToSyncList.insert(destProject);
