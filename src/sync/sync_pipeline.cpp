@@ -334,17 +334,24 @@ namespace main_sync
 
 			const auto* syncData = savedConfig.findSyncData(relativePath);
 			const auto* syncedProjects = syncData == nullptr ? nullptr : &syncData->projectList;
-			const bool bSyncedOnly = syncedProjects != nullptr && !syncedProjects->empty();
 
-			for (const auto& projectFile : projectFiles)
+			const auto consider = [&](bool bSyncedOnly)
 			{
-				if (!projectFile.epochMs) continue;
-				if (bSyncedOnly && !syncedProjects->contains(projectFile.project)) continue;
-				if (referenceFile.bFound && !(*projectFile.epochMs > referenceFile.epochMs)) continue;
-				referenceFile.bFound = true;
-				referenceFile.epochMs = *projectFile.epochMs;
-				referenceFile.path = fs::path(projectFile.project) / relativePath;
-			}
+				for (const auto& projectFile : projectFiles)
+				{
+					if (!projectFile.epochMs) continue;
+					if (bSyncedOnly && (syncedProjects == nullptr || !syncedProjects->contains(projectFile.project))) continue;
+					if (referenceFile.bFound && !(*projectFile.epochMs > referenceFile.epochMs)) continue;
+					referenceFile.bFound = true;
+					referenceFile.epochMs = *projectFile.epochMs;
+					referenceFile.path = fs::path(projectFile.project) / relativePath;
+				}
+			};
+
+			// this implementation is required since projectFiles can be not empty but all projects don't have the file
+
+			if (syncedProjects != nullptr && !syncedProjects->empty()) consider(false);
+			if (!referenceFile.bFound) consider(true);
 
 			return referenceFile;
 		}
@@ -475,12 +482,12 @@ namespace main_sync
 			const auto referenceFile = getReferenceFile(relativePath, projectFiles, savedConfig);
 			const auto latestEpoch = getLatestEpoch(projectFiles);
 			const auto* syncData = savedConfig.findSyncData(relativePath);
+			const bool bCopiesUnchangedSinceSync = syncData != nullptr && latestEpoch && syncData->lastSyncTime > *latestEpoch;
 			bool bAnyPostpone = false;
 			bool bAnyUnsynced = false;
 			bool bFinishPath = false;
 			std::set<std::string> askedProjects;
 			std::set<std::string> syncedProjects;
-			const bool bCopiesUnchangedSinceSync = syncData != nullptr && latestEpoch && syncData->lastSyncTime > *latestEpoch;
 			for (const auto& projectFile : projectFiles)
 			{
 				if (bCopiesUnchangedSinceSync && syncData->projectList.contains(projectFile.project))
