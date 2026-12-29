@@ -302,6 +302,7 @@ namespace main_sync
 		static EAction handleCreation(
 			RunState& runState, const std::string& editor, const std::filesystem::path& source, const std::filesystem::path& dest)
 		{
+			namespace fs = std::filesystem;
 			std::cout << "create " << source.string() << " -> " << dest.string() << std::endl;
 			if (!runState.bInteractive) return EAction::Postpone;
 			for (;;)
@@ -315,6 +316,7 @@ namespace main_sync
 				}
 				const auto action = actionFromCreateDeleteKey(key);
 				if (action == EAction::Create) copyFileTo(source, dest);
+				else if (action == EAction::Delete) fs::remove(source);
 				return action;
 			}
 		}
