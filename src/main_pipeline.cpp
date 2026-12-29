@@ -90,9 +90,14 @@ std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode)
 		| lyra::help(config.sync.create.bShowHelp)
 		| lyra::arg(config.sync.create.projectPath, "path").required()("folder to create from the synced projects");
 
+	auto syncResetCommand
+		= lyra::command("reset", [&](const lyra::group&) { config.sync.command = ESyncCommand::Reset; })("clear lastSyncTimeMap")
+		| lyra::help(config.sync.reset.bShowHelp);
+
 	syncSubcommands |= syncRunCommand;
 	syncSubcommands |= syncStatusCommand;
 	syncSubcommands |= syncCreateCommand;
+	syncSubcommands |= syncResetCommand;
 
 	auto syncCommand
 		= lyra::command("sync", [&](const lyra::group&) { config.command = ECommandType::Sync; })("sync the projects")
@@ -141,6 +146,12 @@ std::optional<Config> parseConfig(int argc, char* argv[], int& outExitCode)
 	if (config.sync.create.bShowHelp)
 	{
 		std::cout << syncCreateCommand;
+		outExitCode = EXIT_SUCCESS;
+		return std::nullopt;
+	}
+	if (config.sync.reset.bShowHelp)
+	{
+		std::cout << syncResetCommand;
 		outExitCode = EXIT_SUCCESS;
 		return std::nullopt;
 	}

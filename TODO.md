@@ -20,9 +20,10 @@ Remaining work for FolderSync. The current interface is in [README.md](README.md
 - [x] Per-file last sync time and synced project list in the config
 - [x] Honor `.gitignore`
 - [x] Skip paths added with `--ignore`
-- [x] `sync run`, `sync status`, and `sync create` are accepted on the command line
+- [x] `sync run`, `sync status`, `sync create`, and `sync reset` are accepted on the command line
 - [x] `sync run` collects the files to sync
 - [x] `sync create {path}` creates a project from the synced projects. See [Sync create](#sync-create).
+- [x] `sync reset` clears `lastSyncTimeMap`
 
 ## To implement
 

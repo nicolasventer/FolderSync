@@ -747,4 +747,10 @@ namespace main_sync
 				  << std::endl;
 		return true;
 	}
+
+	void reset(const Config& config, SavedConfig& savedConfig)
+	{
+		savedConfig.lastSyncTimeMap.clear();
+		writeSavedConfig(config, savedConfig, true);
+	}
 } // namespace main_sync

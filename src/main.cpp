@@ -43,6 +43,7 @@ int main(int argc, char* argv[])
 		{
 			if (!main_sync::create(config, savedConfig, initialCwd)) return EXIT_FAILURE;
 		}
+		else if (config.sync.command == ESyncCommand::Reset) main_sync::reset(config, savedConfig);
 		return EXIT_SUCCESS;
 	}
 

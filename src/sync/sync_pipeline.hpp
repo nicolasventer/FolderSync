@@ -11,4 +11,6 @@ namespace main_sync
 	void status(const Config& config, const SavedConfig& savedConfig);
 
 	bool create(const Config& config, SavedConfig& savedConfig, const std::filesystem::path& initialCwd);
+
+	void reset(const Config& config, SavedConfig& savedConfig);
 } // namespace main_sync

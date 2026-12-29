@@ -42,6 +42,7 @@ folder_sync --local config --add my_project
 folder_sync --local edit
 folder_sync --global sync run
 folder_sync --local sync create my_new_project
+folder_sync --local sync reset
 ```
 
 ### `edit`
@@ -73,9 +74,12 @@ run                     sync the projects
     --non-interactive   print every diff, delete, or create, without prompts
 status                  list files not yet synced
 create {path}           create a project from the synced projects
+reset                   clear lastSyncTimeMap
 ```
 
 `sync status` is accepted on the command line and currently does nothing.
+
+`sync reset` empties `lastSyncTimeMap` and writes the config. The other saved fields stay as they are. A later `sync run` then visits every collected path again.
 
 ## Sync run
 

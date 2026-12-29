@@ -37,6 +37,7 @@ enum class ESyncCommand : uint8_t
 	Run,
 	Status,
 	Create,
+	Reset,
 };
 
 struct SyncRunConfig
@@ -56,6 +57,11 @@ struct SyncCreateConfig
 	std::string projectPath;
 };
 
+struct SyncResetConfig
+{
+	bool bShowHelp = false;
+};
+
 struct SyncConfig
 {
 	bool bShowHelp = false;
@@ -63,6 +69,7 @@ struct SyncConfig
 	SyncRunConfig run;
 	SyncStatusConfig status;
 	SyncCreateConfig create;
+	SyncResetConfig reset;
 };
 
 struct Config
