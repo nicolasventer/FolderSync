@@ -348,10 +348,10 @@ namespace main_sync
 				}
 			};
 
-			// this implementation is required since projectFiles can be not empty but all projects don't have the file
-
-			if (syncedProjects != nullptr && !syncedProjects->empty()) consider(false);
-			if (!referenceFile.bFound) consider(true);
+			// projectFiles lists every project, but a project may not have the file.
+			// Prefer copies already in projectList; if none of those remain, fall back to the other projects.
+			if (syncedProjects != nullptr && !syncedProjects->empty()) consider(true);
+			if (!referenceFile.bFound) consider(false);
 
 			return referenceFile;
 		}
