@@ -1,5 +1,6 @@
 #include "SavedConfig.hpp"
 #include "jwrap/jwrap.hpp"
+#include "logger/logger.h"
 #include <chrono>
 #include <cstdlib>
 #include <exception>
@@ -85,7 +86,12 @@ namespace
 		if (absolute == fs::current_path().lexically_normal() || absolute == absolute.root_path())
 			throw std::runtime_error("output directory cannot be the current directory or a filesystem root");
 
-		if (fs::exists(absolute)) fs::remove_all(absolute);
+		if (fs::exists(absolute))
+		{
+			LOG_INFO("removing", absolute.string());
+			fs::remove_all(absolute);
+		}
+		LOG_INFO("creating", absolute.string());
 		fs::create_directories(absolute);
 		return absolute;
 	}
@@ -122,6 +128,7 @@ namespace
 	void writeSavedConfig(const std::filesystem::path& outRoot, const SavedConfig& savedConfig)
 	{
 		const std::filesystem::path configPath = outRoot / ".folder_sync_config.json";
+		LOG_INFO("writing", configPath.string());
 		std::ofstream ofs(configPath);
 		if (!ofs) throw std::runtime_error("failed to create " + configPath.string());
 		ofs << jw::stringify(jw::to_value(savedConfig), true);
@@ -131,6 +138,8 @@ namespace
 
 int main(int argc, char* argv[])
 {
+	INIT_LOG_PATH_OFFSET();
+
 	int exitCode = EXIT_SUCCESS;
 	const auto optArguments = parseArguments(argc, argv, exitCode);
 	if (!optArguments) return exitCode;
@@ -150,15 +159,22 @@ int main(int argc, char* argv[])
 		}
 
 		const ProjectSpec spec = readSpec(arguments.specPath);
+		LOG_INFO("reading spec", arguments.specPath, spec.entries.size(), "entries");
 		const std::filesystem::path outRoot = prepareOutDir(arguments.outDir);
 		// File times come back in whole seconds, so each entry waits until the next write
 		// falls in a later second. That keeps a later copy, and a directory written later, newer.
+		std::size_t index = 0;
+		const auto total = spec.entries.size();
 		for (const Entry& entry : spec.entries)
 		{
+			++index;
+			const char* kind = entry.content.has_value() ? "file" : "folder";
+			LOG_INFO("creating", index, "/", total, kind, entry.path);
 			createEntry(outRoot, entry);
 			std::this_thread::sleep_for(std::chrono::milliseconds(1200));
 		}
 		if (spec.savedConfig.has_value()) writeSavedConfig(outRoot, *spec.savedConfig);
+		LOG_INFO("generated", outRoot.string());
 	}
 	catch (const std::exception& exception)
 	{
