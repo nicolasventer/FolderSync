@@ -5,6 +5,7 @@
 #include "keyboard/Keyboard.hpp"
 #include "logger/logger.h"
 #include "main_pipeline.hpp"
+#include "rang/rang.hpp"
 #include "utils/diff/diff.hpp"
 #include "utils/file.hpp"
 #include "utils/str.hpp"
@@ -370,6 +371,54 @@ namespace main_sync
 			return latestEpoch;
 		}
 
+		enum class ECopyStatus : uint8_t
+		{
+			None,
+			Modified,
+			Created,
+			Deleted
+		};
+
+		static bool bSkipSyncedCopy(
+			const SyncData* syncData, const std::optional<uint64_t>& latestEpoch, const ProjectFile& projectFile)
+		{
+			if (!projectFile.epochMs) return false;
+			if (syncData == nullptr || !latestEpoch || !(syncData->lastSyncTime > *latestEpoch)) return false;
+			return syncData->projectList.contains(projectFile.project);
+		}
+
+		static ECopyStatus classifyExistingCopy(
+			const std::string& relativePath, const ProjectFile& projectFile, const ReferenceFile& referenceFile)
+		{
+			namespace fs = std::filesystem;
+			if (!projectFile.epochMs || !referenceFile.bFound) return ECopyStatus::None;
+			const auto path = fs::path(projectFile.project) / relativePath;
+			if (path == referenceFile.path) return ECopyStatus::None;
+			if (!fs::is_regular_file(path) || utils::file::contentsEqual(path, referenceFile.path)) return ECopyStatus::None;
+			return ECopyStatus::Modified;
+		}
+
+		static ECopyStatus classifyMissingCopy(const SavedConfig& savedConfig,
+			const std::string& relativePath,
+			const std::string& project,
+			const ReferenceFile& referenceFile)
+		{
+			if (!referenceFile.bFound) return ECopyStatus::None;
+			const auto syncTime = savedConfig.findSyncTime(relativePath, project);
+			if (syncTime && *syncTime > referenceFile.epochMs) return ECopyStatus::Deleted;
+			if (syncTime && *syncTime == referenceFile.epochMs) return ECopyStatus::None;
+			return ECopyStatus::Created;
+		}
+
+		static ECopyStatus classifyCopy(const SavedConfig& savedConfig,
+			const std::string& relativePath,
+			const ProjectFile& projectFile,
+			const ReferenceFile& referenceFile)
+		{
+			if (projectFile.epochMs) return classifyExistingCopy(relativePath, projectFile, referenceFile);
+			return classifyMissingCopy(savedConfig, relativePath, projectFile.project, referenceFile);
+		}
+
 		static EStep consumeAction(EAction action,
 			RunState& runState,
 			const Config& config,
@@ -404,10 +453,8 @@ namespace main_sync
 			const ReferenceFile& referenceFile)
 		{
 			namespace fs = std::filesystem;
-			if (!projectFile.epochMs || !referenceFile.bFound) return EAction::Continue;
+			if (classifyExistingCopy(relativePath, projectFile, referenceFile) != ECopyStatus::Modified) return EAction::Continue;
 			const auto path = fs::path(projectFile.project) / relativePath;
-			if (path == referenceFile.path) return EAction::Continue;
-			if (!fs::is_regular_file(path) || utils::file::contentsEqual(path, referenceFile.path)) return EAction::Continue;
 			return handleDiff(runState, editor, diffCommand, path, referenceFile.path);
 		}
 
@@ -454,10 +501,10 @@ namespace main_sync
 			std::set<std::string>& askedProjects)
 		{
 			namespace fs = std::filesystem;
-			if (!referenceFile.bFound) return EAction::Continue;
+			const auto copyStatus = classifyMissingCopy(savedConfig, relativePath, projectFile.project, referenceFile);
+			if (copyStatus == ECopyStatus::None) return EAction::Continue;
 			const auto dest = fs::path(projectFile.project) / relativePath;
-			const auto syncTime = savedConfig.findSyncTime(relativePath, projectFile.project);
-			if (syncTime && *syncTime > referenceFile.epochMs)
+			if (copyStatus == ECopyStatus::Deleted)
 			{
 				const auto action = askDeletes(runState, editor, relativePath, projectFiles, referenceFile, dest, askedProjects);
 				if (action == EAction::Create) return EAction::Continue;
@@ -484,7 +531,6 @@ namespace main_sync
 			const auto referenceFile = getReferenceFile(relativePath, projectFiles, savedConfig);
 			const auto latestEpoch = getLatestEpoch(projectFiles);
 			const auto* syncData = savedConfig.findSyncData(relativePath);
-			const bool bCopiesUnchangedSinceSync = syncData != nullptr && latestEpoch && syncData->lastSyncTime > *latestEpoch;
 			bool bAnyPostpone = false;
 			bool bAnyUnsynced = false;
 			bool bFinishPath = false;
@@ -492,7 +538,7 @@ namespace main_sync
 			std::set<std::string> syncedProjects;
 			for (const auto& projectFile : projectFiles)
 			{
-				if (bCopiesUnchangedSinceSync && syncData->projectList.contains(projectFile.project))
+				if (bSkipSyncedCopy(syncData, latestEpoch, projectFile))
 				{
 					syncedProjects.insert(projectFile.project);
 					continue;
@@ -631,6 +677,25 @@ namespace main_sync
 			}
 			return true;
 		}
+
+		static std::string copyPathString(const std::string& project, const std::string& relativePath)
+		{
+			return (std::filesystem::path(project) / relativePath).generic_string();
+		}
+
+		static void printStatusLine(ECopyStatus copyStatus, const std::string& path)
+		{
+			static constexpr auto orange = "\033[38;2;255;165;0m";
+
+			switch (copyStatus)
+			{
+			case ECopyStatus::Modified: std::cout << orange << 'M'; break;
+			case ECopyStatus::Created:	std::cout << rang::fgB::green << 'C'; break;
+			case ECopyStatus::Deleted:	std::cout << rang::fgB::red << 'D'; break;
+			case ECopyStatus::None:		return;
+			}
+			std::cout << ' ' << path << rang::fg::reset << std::endl;
+		}
 	} // namespace detail
 
 	void run(const Config& config, SavedConfig& savedConfig)
@@ -661,9 +726,63 @@ namespace main_sync
 
 	void status(const Config& config, const SavedConfig& savedConfig)
 	{
-		// TODO: implement main_sync::status
 		(void)config;
-		(void)savedConfig;
+
+		LOG_INFO("sync status", savedConfig.projectToSyncList.size(), "projects");
+
+		const auto matchers = detail::makeMatcherList(savedConfig);
+		const auto projectFileMap = detail::makeProjectFileMap(savedConfig, matchers);
+
+		uint64_t modified = 0;
+		uint64_t created = 0;
+		uint64_t deleted = 0;
+		uint64_t alreadySynced = 0;
+
+		for (const auto& [relativePath, projectFiles] : projectFileMap)
+		{
+			const auto referenceFile = detail::getReferenceFile(relativePath, projectFiles, savedConfig);
+			const auto latestEpoch = detail::getLatestEpoch(projectFiles);
+			const auto* syncData = savedConfig.findSyncData(relativePath);
+			bool bAllSkipped = !projectFiles.empty();
+			bool bAskDeletes = false;
+
+			for (const auto& projectFile : projectFiles)
+			{
+				if (detail::bSkipSyncedCopy(syncData, latestEpoch, projectFile)) continue;
+				bAllSkipped = false;
+
+				const auto copyStatus = detail::classifyCopy(savedConfig, relativePath, projectFile, referenceFile);
+				if (copyStatus == detail::ECopyStatus::None) continue;
+				if (copyStatus == detail::ECopyStatus::Deleted)
+				{
+					bAskDeletes = true;
+					continue;
+				}
+
+				detail::printStatusLine(copyStatus, detail::copyPathString(projectFile.project, relativePath));
+				if (copyStatus == detail::ECopyStatus::Modified) ++modified;
+				else if (copyStatus == detail::ECopyStatus::Created) ++created;
+			}
+
+			if (bAskDeletes)
+			{
+				namespace fs = std::filesystem;
+				for (const auto& copy : projectFiles)
+				{
+					if (!copy.epochMs) continue;
+					const auto path = fs::path(copy.project) / relativePath;
+					if (!fs::is_regular_file(path)) continue;
+					detail::printStatusLine(detail::ECopyStatus::Deleted, detail::copyPathString(copy.project, relativePath));
+					++deleted;
+				}
+			}
+
+			if (bAllSkipped) ++alreadySynced;
+		}
+
+		if (modified == 0 && created == 0 && deleted == 0) std::cout << "nothing to sync" << std::endl;
+		std::cout << "modified: " << modified << ", created: " << created << ", deleted: " << deleted
+				  << ", already synced: " << alreadySynced << std::endl;
 	}
 
 	bool create(const Config& config, SavedConfig& savedConfig, const std::filesystem::path& initialCwd)

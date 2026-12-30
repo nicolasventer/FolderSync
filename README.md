@@ -1,6 +1,6 @@
 # FolderSync
 
-`FolderSync` keeps text files aligned across a list of project folders. It compares the copies of each relative path, opens diffs, and can copy, delete, or create files. Config is stored in `.folder_sync_config.json`. `sync status` is not implemented yet; see [`TODO.md`](TODO.md).
+`FolderSync` keeps text files aligned across a list of project folders. It compares the copies of each relative path, opens diffs, and can copy, delete, or create files. Config is stored in `.folder_sync_config.json`.
 
 ## Config
 
@@ -41,6 +41,7 @@ Paths listed in `.gitignore` are skipped, along with paths added with `--ignore`
 folder_sync --local config --add my_project
 folder_sync --local edit
 folder_sync --global sync run
+folder_sync --local sync status
 folder_sync --local sync create my_new_project
 folder_sync --local sync reset
 ```
@@ -72,12 +73,10 @@ folder_sync --local sync reset
 ```text
 run                     sync the projects
     --non-interactive   print every diff, delete, or create, without prompts
-status                  list files not yet synced
+status                  list unsynced project copies
 create {path}           create a project from the synced projects
 reset                   clear lastSyncTimeMap
 ```
-
-`sync status` is accepted on the command line and currently does nothing.
 
 `sync reset` empties `lastSyncTimeMap` and writes the config. The other saved fields stay as they are. A later `sync run` then visits every collected path again.
 
@@ -85,7 +84,7 @@ reset                   clear lastSyncTimeMap
 
 `sync run` walks every collected relative path once. The reference file is the newest existing file among projects already in that path's `projectList`. If no already synced project still has the file, the reference file is the newest file among every project. A tie keeps the first project in `projectToSyncList` order. The latest epoch is the newest existing mtime among every project, including projects that are not in `projectList`.
 
-When `SyncData` exists and `lastSyncTime` is newer than that latest epoch, the copies are unchanged since the last sync. A project is skipped when it is in that path's `projectList` and `lastSyncTime` is newer than the latest epoch. A newer copy causes already synced projects to be visited again. A project with no stored `SyncData`, or a project that is not in `projectList`, is visited.
+When `SyncData` exists and `lastSyncTime` is newer than that latest epoch, a present copy is skipped when that project is in `projectList`. A missing copy is still visited. A newer copy causes already synced projects to be visited again. A project with no stored `SyncData`, or a project that is not in `projectList`, is visited.
 
 For each remaining project:
 
@@ -122,7 +121,7 @@ d: delete, c: create, n: do nothing, p: post-pone, o: open file, i: ignore, q: q
 
 - `c` on a diff accepts it. `c` on create copies the reference file. `c` on delete copies the reference file into the missing project that raised the delete proposal.
 - `d` on delete removes that existing copy. `d` on create switches to the delete proposal.
-- `n` on delete does nothing. `n` on create changes no files. A later run skips a project that is in `projectList` while `lastSyncTime` is newer than the latest epoch, including a missing copy after `n`.
+- `n` on delete does nothing. `n` on create changes no files. A later run skips a present copy that is in `projectList` while `lastSyncTime` is newer than the latest epoch. A missing copy is still visited and classified from `lastSyncTime` versus the reference file.
 - `p` leaves this project out of `projectList`. The other projects for this path are still visited.
 - `o` runs the same diff again, or opens the file already on disk, then shows the same prompt.
 - `i` inserts the relative path into `pathToIgnoreList` and writes the config immediately. The rest of this path is skipped.
@@ -133,6 +132,26 @@ d: delete, c: create, n: do nothing, p: post-pone, o: open file, i: ignore, q: q
 `--non-interactive` prints each diff command, `delete <path>`, or `create <source> -> <dest>` when it is found. Files stay unchanged, and no key is requested.
 
 At the end, including after `q`, FolderSync prints `sync checked`, `newly synced`, and `not synced`.
+
+## Sync status
+
+`sync status` uses the same scan, ignore rules, skip, and create/modify/delete classification as `sync run`. It lists the paths `sync run` would diff, create, or delete. It does not prompt, open diffs, copy, delete, or write the config.
+
+A present copy is skipped when `lastSyncTime` is newer than the latest mtime and that project is in `projectList`. A missing copy is still visited and classified from `lastSyncTime` versus the reference file. Each remaining unsynced action is printed on its own line:
+
+```text
+M right/changed.txt
+C left/added.txt
+D left/removed.txt
+```
+
+- `M` in yellow: the copy exists, is not the reference file, and its bytes differ from the reference, so `sync run` would open a diff
+- `C` in green: the project is missing the file, and `sync run` would propose creating it
+- `D` in red: a remaining copy that `sync run` would propose deleting, the same path `handleDeletion` prints
+
+A missing copy whose `lastSyncTime` equals the reference file is left unchanged, matching `sync run`.
+
+After the list, FolderSync prints `modified`, `created`, `deleted`, and `already synced`. `already synced` counts collected relative paths whose every project copy is skipped by `lastSyncTime`. When no copy is listed, it also prints `nothing to sync`.
 
 ## Sync create
 
